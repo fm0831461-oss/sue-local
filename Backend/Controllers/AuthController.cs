@@ -32,7 +32,9 @@ public class AuthController : ControllerBase
         if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrEmpty(request.Password))
             return BadRequest(new { message = "Email and password are required." });
 
-        if (_throttle.IsThrottled(request.Email, out var retryAfterSeconds))
+        // Reserve the attempt BEFORE the password check, so parallel requests can't run more checks than the limit.
+        using var attempt = _throttle.TryBeginAttempt(request.Email, out var retryAfterSeconds);
+        if (attempt == null)
         {
             Response.Headers.RetryAfter = retryAfterSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
             return StatusCode(StatusCodes.Status429TooManyRequests, new { message = TooManyAttemptsMessage });
@@ -41,15 +43,11 @@ public class AuthController : ControllerBase
         var user = await _students.AuthenticateAsync(request.Email, request.Password);
         if (user == null)
         {
-            if (_throttle.RecordFailure(request.Email, out var blockedRetrySeconds))
-            {
-                Response.Headers.RetryAfter = blockedRetrySeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                return StatusCode(StatusCodes.Status429TooManyRequests, new { message = TooManyAttemptsMessage });
-            }
+            attempt.Failed();
             return Unauthorized(new { message = "Invalid email or password." });
         }
 
-        _throttle.Clear(request.Email);
+        attempt.Succeeded();
 
         if (user.Role == "Student" && await _students.IsBlockedAsync(user.UserId))
             return StatusCode(StatusCodes.Status403Forbidden,

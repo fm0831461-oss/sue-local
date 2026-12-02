@@ -49,6 +49,67 @@ public class LoginThrottleTests
     }
 
     [Fact]
+    public void TryBeginAttempt_ParallelAttempts_AdmitExactlyTheLimit()
+    {
+        const int maxFailedAttempts = 5;
+        const int parallel = 40;
+        var throttle = CreateThrottle(maxFailedAttempts);
+
+        for (var trial = 0; trial < 100; trial++)
+        {
+            var email = $"admit{trial}@sue-test.local";
+            using var barrier = new Barrier(parallel);
+            var slots = new ILoginAttempt?[parallel];
+
+            var threads = Enumerable.Range(0, parallel).Select(i => new Thread(() =>
+            {
+                barrier.SignalAndWait();
+                slots[i] = throttle.TryBeginAttempt(email, out _);   // all still in flight: none has an outcome yet
+            })).ToList();
+            threads.ForEach(t => t.Start());
+            threads.ForEach(t => t.Join());
+
+            var admitted = slots.Where(a => a != null).ToList();
+            Assert.True(admitted.Count == maxFailedAttempts,
+                $"trial {trial}: {admitted.Count} of {parallel} parallel attempts were admitted (expected {maxFailedAttempts})");
+            Assert.Null(throttle.TryBeginAttempt(email, out var retryAfter));
+            Assert.True(retryAfter > 0);
+
+            // Every admitted attempt fails: the account is locked out.
+            admitted.ForEach(a => { a!.Failed(); a.Dispose(); });
+            Assert.True(throttle.IsThrottled(email, out _));
+            Assert.Null(throttle.TryBeginAttempt(email, out _));
+        }
+    }
+
+    [Fact]
+    public void TryBeginAttempt_OutcomesReleaseOrKeepTheSlot()
+    {
+        var throttle = CreateThrottle(2);
+        const string email = "slot@sue-test.local";
+
+        // No outcome (the check threw): the slot is freed and nothing is counted.
+        using (throttle.TryBeginAttempt(email, out _)) { }
+        using (throttle.TryBeginAttempt(email, out _)) { }
+        Assert.False(throttle.IsThrottled(email, out _));
+
+        // A failure keeps its slot as a counted failure.
+        using (var a = throttle.TryBeginAttempt(email, out _)) a!.Failed();
+        var inFlight = throttle.TryBeginAttempt(email, out _);
+        Assert.NotNull(inFlight);
+        Assert.Null(throttle.TryBeginAttempt(email, out _));   // 1 failure + 1 in flight = limit
+
+        // Success clears the account.
+        inFlight!.Succeeded();
+        inFlight.Dispose();
+        Assert.False(throttle.IsThrottled(email, out _));
+        using var b = throttle.TryBeginAttempt(email, out _);
+        using var c = throttle.TryBeginAttempt(email, out _);
+        Assert.NotNull(b);
+        Assert.NotNull(c);
+    }
+
+    [Fact]
     public void Clear_ResetsTheAccount()
     {
         var throttle = CreateThrottle(2);
