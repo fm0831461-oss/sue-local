@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { getSuperAdminAdmins, getSuperAdminOverview, getSuperAdminStudents } from '../api/superAdmin';
 import useAsyncData from '../hooks/useAsyncData';
+import { useCountUp } from '../hooks/useCountUp';
 import RefreshButton from '../components/RefreshButton';
 import { EmptyState, ErrorState, LoadingState } from '../components/PageState';
 import { LockIcon } from '../components/icons';
@@ -9,9 +10,10 @@ const PAGE_SIZE = 15;
 const EMPTY_USERS = { overview: null, admins: [], students: [] };
 
 function StatCard({ label, value, tone }) {
+  const animatedValue = useCountUp(value);
   return (
     <div className={`sa-stat ${tone || ''}`}>
-      <div className="sa-stat-value">{value ?? '—'}</div>
+      <div className="sa-stat-value">{animatedValue ?? '—'}</div>
       <div className="sa-stat-label">{label}</div>
     </div>
   );
