@@ -34,6 +34,7 @@ export default function VotingPage() {
   const connectionRef = useRef(null);
   const ballotRef = useRef([]);
   const loadedKeyRef = useRef('');
+  const loadStatusRef = useRef(null);
   ballotRef.current = ballot;
 
   const load = async (rt, rn) => {
@@ -88,6 +89,7 @@ export default function VotingPage() {
       if (!silent) setMessage(err.response?.data?.message || 'Could not load voting status.');
     }
   };
+  loadStatusRef.current = loadStatus;
 
   useEffect(() => {
     loadStatus();
@@ -169,39 +171,45 @@ useEffect(() => {
 
   // SignalR
   useEffect(() => {
-    if (!auth?.classId || !auth?.token) return;
+    const classId = auth?.classId;
+    const token = auth?.token;
+    if (!classId || !token) return undefined;
+
+    let disposed = false;
+    let startPromise = null;
 
     const connection = new signalR.HubConnectionBuilder()
-      .withUrl(`${HUB_URL}?access_token=${auth.token}`)
+      .withUrl(HUB_URL, { accessTokenFactory: () => token })
       .withAutomaticReconnect()
+      .configureLogging(signalR.LogLevel.Warning)
       .build();
 
     // Admin opened voting (first round or a revote) - re-ask the backend which round applies.
     connection.on('VotingOpened', async (data) => {
-      if (data.classId !== auth.classId) return;
+      if (disposed || data.classId !== classId) return;
       setWarning(null);
       setMessage('Voting is now open.');
-      await loadStatus();
+      await loadStatusRef.current?.();
     });
 
     connection.on('StageChanged', async (data) => {
-      if (data.classId !== auth.classId) return;
+      if (disposed || data.classId !== classId) return;
       setWarning(null);
       setMessage('');
       setBallot([]);
-      await loadStatus();
+      await loadStatusRef.current?.();
     });
 
     connection.on('VotingClosingSoon', (data) => {
-      if (data.classId === auth.classId) setWarning(`Voting closes in about ${data.minutesLeft} minutes.`);
+      if (!disposed && data.classId === classId) setWarning(`Voting closes in about ${data.minutesLeft} minutes.`);
     });
 
     connection.on('VotingClosingNow', (data) => {
-      if (data.classId === auth.classId) setWarning(`Voting is closing in ${data.graceSeconds} seconds - finish now!`);
+      if (!disposed && data.classId === classId) setWarning(`Voting is closing in ${data.graceSeconds} seconds - finish now!`);
     });
 
     connection.on('VotingClosed', (data) => {
-      if (data.classId !== auth.classId) return;
+      if (disposed || data.classId !== classId) return;
       setPhase('Closed');
       setVotingDeadline(null);
       setTimeLeft(null);
@@ -210,11 +218,37 @@ useEffect(() => {
       setWarning('Voting has closed.');
     });
 
-    connection.start().then(() => connection.invoke('JoinClassGroup', auth.classId)).catch(() => {});
+    connection.onreconnected(() => {
+      if (!disposed) connection.invoke('JoinClassGroup', classId).catch(() => {});
+    });
+
+    // Defer start by one tick so React StrictMode's immediate unmount cancels cleanly before negotiation.
+    const startTimer = setTimeout(() => {
+      if (disposed) return;
+      startPromise = connection
+        .start()
+        .then(() => {
+          if (!disposed) return connection.invoke('JoinClassGroup', classId);
+          return undefined;
+        })
+        .catch(() => {});
+    }, 0);
+
     connectionRef.current = connection;
 
-    return () => { connection.stop(); };
-  }, [auth]);
+    return () => {
+      disposed = true;
+      clearTimeout(startTimer);
+      connectionRef.current = null;
+      if (startPromise) {
+        startPromise.finally(() => {
+          if (connection.state !== signalR.HubConnectionState.Disconnected) {
+            connection.stop().catch(() => {});
+          }
+        });
+      }
+    };
+  }, [auth?.classId, auth?.token]);
 
   const pick = async (committeeId, candidateId) => {
     if (phase !== 'Voting') return;
