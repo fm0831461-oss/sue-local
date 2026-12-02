@@ -83,7 +83,7 @@ export function EmptyState({ icon, title, hint, action }) {
   );
 }
 
-export function ErrorState({ message, onRefresh, title, pageClass = 'page' }) {
+export function ErrorState({ message, onRefresh, title, pageClass = 'page', refreshLabel }) {
   if (title) {
     return (
       <div className={pageClass}>
@@ -97,7 +97,7 @@ export function ErrorState({ message, onRefresh, title, pageClass = 'page' }) {
   return (
     <div className={pageClass}>
       <p className="error">{message}</p>
-      {onRefresh && <RefreshButton onRefresh={onRefresh} />}
+      {onRefresh && <RefreshButton onRefresh={onRefresh} label={refreshLabel} />}
     </div>
   );
 }

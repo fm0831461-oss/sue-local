@@ -2,6 +2,7 @@ import { Suspense, lazy, useEffect, useState } from 'react';
 import { Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
 import { LoadingState } from './components/PageState';
+import RouteErrorBoundary from './components/RouteErrorBoundary';
 import { MenuIcon } from './components/icons';
 import LoginPage from './pages/LoginPage';
 
@@ -87,33 +88,36 @@ function TopBar() {
 }
 
 export default function App() {
+  const { pathname } = useLocation();
   return (
     <>
       <TopBar />
-      <Suspense fallback={<LoadingState />}>
-        <Routes>
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/nominate" element={<ProtectedRoute role="Student"><NominationPage /></ProtectedRoute>} />
-          <Route path="/vote" element={<ProtectedRoute role="Student"><VotingPage /></ProtectedRoute>} />
-          <Route path="/results" element={<ProtectedRoute role="Student"><WinnersPage /></ProtectedRoute>} />
-          <Route path="/school-round" element={<ProtectedRoute role="Student"><SchoolRoundPage /></ProtectedRoute>} />
-          <Route path="/my-competitors" element={<ProtectedRoute role="Student"><MyCompetitors /></ProtectedRoute>} />
+      <RouteErrorBoundary resetKey={pathname}>
+        <Suspense fallback={<LoadingState />}>
+          <Routes>
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/nominate" element={<ProtectedRoute role="Student"><NominationPage /></ProtectedRoute>} />
+            <Route path="/vote" element={<ProtectedRoute role="Student"><VotingPage /></ProtectedRoute>} />
+            <Route path="/results" element={<ProtectedRoute role="Student"><WinnersPage /></ProtectedRoute>} />
+            <Route path="/school-round" element={<ProtectedRoute role="Student"><SchoolRoundPage /></ProtectedRoute>} />
+            <Route path="/my-competitors" element={<ProtectedRoute role="Student"><MyCompetitors /></ProtectedRoute>} />
 
-          {/* Same pages for Admin and Super Admin; the Super Admin sees everything read-only */}
-          <Route path="/admin" element={<ProtectedRoute role={['Admin', 'SuperAdmin']}><AdminLayout /></ProtectedRoute>}>
-            <Route index element={<AdminDashboard />} />
-            <Route path="classes" element={<ProtectedRoute role="SuperAdmin"><AdminClasses /></ProtectedRoute>} />
-            <Route path="committees" element={<AdminCommittees />} />
-            <Route path="winners" element={<AdminWinners />} />
-            <Route path="school-round" element={<AdminSchoolRound />} />
-            <Route path="class/:id" element={<AdminClassDetail />} />
-            <Route path="users" element={<ProtectedRoute role="SuperAdmin"><SuperAdminDashboard /></ProtectedRoute>} />
-          </Route>
+            {/* Same pages for Admin and Super Admin; the Super Admin sees everything read-only */}
+            <Route path="/admin" element={<ProtectedRoute role={['Admin', 'SuperAdmin']}><AdminLayout /></ProtectedRoute>}>
+              <Route index element={<AdminDashboard />} />
+              <Route path="classes" element={<ProtectedRoute role="SuperAdmin"><AdminClasses /></ProtectedRoute>} />
+              <Route path="committees" element={<AdminCommittees />} />
+              <Route path="winners" element={<AdminWinners />} />
+              <Route path="school-round" element={<AdminSchoolRound />} />
+              <Route path="class/:id" element={<AdminClassDetail />} />
+              <Route path="users" element={<ProtectedRoute role="SuperAdmin"><SuperAdminDashboard /></ProtectedRoute>} />
+            </Route>
 
-          <Route path="/super-admin" element={<Navigate to="/admin" replace />} />
-          <Route path="*" element={<Navigate to="/login" replace />} />
-        </Routes>
-      </Suspense>
+            <Route path="/super-admin" element={<Navigate to="/admin" replace />} />
+            <Route path="*" element={<Navigate to="/login" replace />} />
+          </Routes>
+        </Suspense>
+      </RouteErrorBoundary>
     </>
   );
 }

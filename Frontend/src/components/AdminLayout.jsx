@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Navigate, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import RouteErrorBoundary from './RouteErrorBoundary';
 import {
   ChevronsLeftIcon,
   ChevronsRightIcon,
@@ -194,7 +195,10 @@ export default function AdminLayout() {
       </aside>
 
       <main className="admin-main">
-        <Outlet />
+        {/* Keeps the sidebar usable when one admin page fails to load. */}
+        <RouteErrorBoundary resetKey={pathname}>
+          <Outlet />
+        </RouteErrorBoundary>
       </main>
     </div>
   );
