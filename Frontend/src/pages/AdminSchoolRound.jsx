@@ -3,7 +3,8 @@ import { getErrorMessage } from '../api/client';
 import { getSchoolRoundAdminStatus, runSchoolRoundAdminAction } from '../api/schoolRound';
 import { useAuth } from '../context/AuthContext';
 import useAsyncData from '../hooks/useAsyncData';
-import RefreshButton from '../components/RefreshButton';
+import PageHeader from '../components/PageHeader';
+import { ErrorState, LoadingState } from '../components/PageState';
 import { ConfirmDialog } from '../components/Modal';
 import { minutesLeft } from '../components/adminShared';
 import { LockIcon, CheckIcon, SchoolIcon, TrophyIcon } from '../components/icons';
@@ -90,10 +91,8 @@ export default function AdminSchoolRound() {
     await act('close-voting');
   };
 
-  if (error && !data) {
-    return <div className="page"><p className="error">{error}</p><RefreshButton onRefresh={load} /></div>;
-  }
-  if (!data) return <div className="page"><p className="muted">Loading...</p></div>;
+  if (error && !data) return <ErrorState message={error} onRefresh={load} />;
+  if (!data) return <LoadingState />;
 
   const stage = data.stage;
   const step = STEP_OF[stage] ?? 0;
@@ -106,13 +105,11 @@ export default function AdminSchoolRound() {
 
   return (
     <div className="page">
-      <div className="admin-page-head">
-        <div>
-          <h1>School round</h1>
-          <p className="muted">Secretary → Assistant Secretary (opposite gender) → the 5 school committees</p>
-        </div>
-        <RefreshButton onRefresh={load} />
-      </div>
+      <PageHeader
+        title="School round"
+        subtitle="Secretary → Assistant Secretary (opposite gender) → the 5 school committees"
+        onRefresh={load}
+      />
 
       {!canManage && (
         <div className="readonly-banner"><LockIcon className="ico" /> Read-only. Only the Admin can run the school round.</div>

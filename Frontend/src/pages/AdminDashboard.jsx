@@ -5,7 +5,7 @@ import { getElectionStatus, resetElection, startElection } from '../api/superAdm
 import { useAuth } from '../context/AuthContext';
 import { DonutChart, HBars, StackedBar } from '../components/charts';
 import { PHASES, minutesLeft, pct, phaseColor, phaseLabel, useAdminData } from '../components/adminShared';
-import RefreshButton from '../components/RefreshButton';
+import PageHeader from '../components/PageHeader';
 import WelcomeCard from '../components/WelcomeCard';
 import { ConfirmDialog } from '../components/Modal';
 import { GraduationIcon, CheckCircleIcon, UserPlusIcon, SchoolIcon, ScaleIcon, ArrowRightIcon } from '../components/icons';
@@ -216,13 +216,11 @@ export default function AdminDashboard() {
       <WelcomeCard />
       {lifecyclePanel}
 
-      <div className="admin-page-head">
-        <div>
-          <h1>Dashboard</h1>
-          <p className="muted">Live overview of the election{updatedAt ? ` · updated ${updatedAt.toLocaleTimeString()}` : ''}</p>
-        </div>
-        <RefreshButton onRefresh={reload} />
-      </div>
+      <PageHeader
+        title="Dashboard"
+        subtitle={`Live overview of the election${updatedAt ? ` · updated ${updatedAt.toLocaleTimeString()}` : ''}`}
+        onRefresh={reload}
+      />
 
       <div className="kpi-grid">
         <Kpi icon={<GraduationIcon />} label="Students" value={turnout?.totalStudents ?? 0} />

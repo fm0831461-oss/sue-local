@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { getSuperAdminAdmins, getSuperAdminOverview, getSuperAdminStudents } from '../api/superAdmin';
 import useAsyncData from '../hooks/useAsyncData';
 import RefreshButton from '../components/RefreshButton';
+import { ErrorState, LoadingState } from '../components/PageState';
 import { LockIcon } from '../components/icons';
 
 const PAGE_SIZE = 15;
@@ -54,8 +55,8 @@ export default function SuperAdminDashboard() {
   const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   const pageRows = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
-  if (loading) return <div className="page"><p>Loading...</p></div>;
-  if (error && !overview) return <div className="page"><p className="error">{error}</p><RefreshButton onRefresh={load} /></div>;
+  if (loading) return <LoadingState />;
+  if (error && !overview) return <ErrorState message={error} onRefresh={load} />;
 
   return (
     <div className="page sa-page">

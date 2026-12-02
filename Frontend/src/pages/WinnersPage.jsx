@@ -1,7 +1,7 @@
 import { getClassResults } from '../api/election';
 import useAsyncData from '../hooks/useAsyncData';
 import useAutoRefresh from '../hooks/useAutoRefresh';
-import RefreshButton from '../components/RefreshButton';
+import { ErrorState, LoadingState } from '../components/PageState';
 import { SparklesIcon, UsersIcon, TrophyIcon } from '../components/icons';
 
 export default function WinnersPage() {
@@ -12,21 +12,8 @@ export default function WinnersPage() {
   // Waiting for the announcement: check again every 5 seconds until the winners appear.
   useAutoRefresh(loadResults, 5000, !loading && !announced && !error);
 
-  if (loading) return <div className="page"><p className="muted">Loading...</p></div>;
-
-  if (error) {
-    return (
-      <div className="page">
-        <div className="admin-page-head">
-          <h1>Results</h1>
-          <RefreshButton onRefresh={loadResults} />
-        </div>
-        <div className="card">
-          <p className="error">{error}</p>
-        </div>
-      </div>
-    );
-  }
+  if (loading) return <LoadingState />;
+  if (error) return <ErrorState title="Results" message={error} onRefresh={loadResults} />;
 
   if (!announced) {
     return (

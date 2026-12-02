@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getAnalyticsWinners } from '../api/analytics';
 import useAsyncData from '../hooks/useAsyncData';
-import RefreshButton from '../components/RefreshButton';
+import PageHeader from '../components/PageHeader';
+import { ErrorState, LoadingState } from '../components/PageState';
 import { SchoolIcon, UsersIcon, TrophyIcon } from '../components/icons';
 
 export default function AdminWinners() {
@@ -29,18 +30,12 @@ export default function AdminWinners() {
     return [...map.values()].sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { numeric: true }));
   }, [data]);
 
-  if (error) return <div className="admin-page"><p className="error">{error}</p><RefreshButton onRefresh={load} /></div>;
-  if (!data) return <div className="admin-page"><p className="muted">Loading winners...</p></div>;
+  if (error) return <ErrorState message={error} onRefresh={load} pageClass="admin-page" />;
+  if (!data) return <LoadingState message="Loading winners..." pageClass="admin-page" />;
 
   return (
     <div className="admin-page">
-      <div className="admin-page-head">
-        <div>
-          <h1>Winners</h1>
-          <p className="muted">Only announced results are shown here</p>
-        </div>
-        <RefreshButton onRefresh={load} />
-      </div>
+      <PageHeader title="Winners" subtitle="Only announced results are shown here" onRefresh={load} />
 
       <section className="panel school-panel">
         <div className="section-head">

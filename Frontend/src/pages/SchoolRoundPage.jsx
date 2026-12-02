@@ -8,7 +8,8 @@ import {
   voteSchoolCommittees,
 } from '../api/schoolRound';
 import useAsyncData from '../hooks/useAsyncData';
-import RefreshButton from '../components/RefreshButton';
+import PageHeader from '../components/PageHeader';
+import { ErrorState, LoadingState } from '../components/PageState';
 import { ConfirmDialog } from '../components/Modal';
 import { minutesLeft } from '../components/adminShared';
 import { SchoolIcon, TrophyIcon, CheckCircleIcon, EyeIcon } from '../components/icons';
@@ -86,10 +87,8 @@ export default function SchoolRoundPage() {
     });
   };
 
-  if (error && !data) {
-    return <div className="page"><p className="error">{error}</p><RefreshButton onRefresh={load} /></div>;
-  }
-  if (!data) return <div className="page"><p className="muted">Loading...</p></div>;
+  if (error && !data) return <ErrorState message={error} onRefresh={load} />;
+  if (!data) return <LoadingState />;
 
   const eligible = data.isEligible;
   const left = data.deadline ? minutesLeft(data.deadline) : null;
@@ -302,13 +301,11 @@ export default function SchoolRoundPage() {
 
   return (
     <div className="page">
-      <div className="admin-page-head">
-        <div>
-          <h1>School round</h1>
-          <p className="muted">Secretary, Assistant Secretary and the school committees</p>
-        </div>
-        <RefreshButton onRefresh={load} />
-      </div>
+      <PageHeader
+        title="School round"
+        subtitle="Secretary, Assistant Secretary and the school committees"
+        onRefresh={load}
+      />
 
       {eligible ? (
         <div className="info">

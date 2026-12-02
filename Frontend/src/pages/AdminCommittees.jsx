@@ -1,6 +1,7 @@
 import { HBars } from '../components/charts';
 import { useAdminData } from '../components/adminShared';
-import RefreshButton from '../components/RefreshButton';
+import PageHeader from '../components/PageHeader';
+import { ErrorState, LoadingState } from '../components/PageState';
 import { VoteIcon, UserPlusIcon, AlertTriangleIcon, CheckCircleIcon } from '../components/icons';
 
 function cellClass(count) {
@@ -12,8 +13,8 @@ function cellClass(count) {
 export default function AdminCommittees() {
   const { analytics, loading, error, reload } = useAdminData();
 
-  if (loading) return <div className="admin-page"><p className="muted">Loading committees...</p></div>;
-  if (error && !analytics) return <div className="admin-page"><p className="error">{error}</p></div>;
+  if (loading) return <LoadingState message="Loading committees..." pageClass="admin-page" />;
+  if (error && !analytics) return <ErrorState message={error} onRefresh={reload} pageClass="admin-page" />;
   if (!analytics) return null;
 
   const { committees, classes, matrix } = analytics;
@@ -32,13 +33,7 @@ export default function AdminCommittees() {
 
   return (
     <div className="admin-page">
-      <div className="admin-page-head">
-        <div>
-          <h1>Committees</h1>
-          <p className="muted">Nomination coverage across all classes</p>
-        </div>
-        <RefreshButton onRefresh={reload} />
-      </div>
+      <PageHeader title="Committees" subtitle="Nomination coverage across all classes" onRefresh={reload} />
 
       <div className="kpi-grid">
         <div className="kpi"><div className="kpi-icon"><VoteIcon /></div><div><div className="kpi-value">{committees.length}</div><div className="kpi-label">Committees</div></div></div>

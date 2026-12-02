@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { PHASES, minutesLeft, pct, phaseColor, phaseLabel, useAdminData } from '../components/adminShared';
-import RefreshButton from '../components/RefreshButton';
+import PageHeader from '../components/PageHeader';
+import { ErrorState, LoadingState } from '../components/PageState';
 import { useAuth } from '../context/AuthContext';
 
 export default function AdminClasses() {
@@ -20,24 +21,22 @@ export default function AdminClasses() {
       });
   }, [classes, analytics, search, phase]);
 
-  if (loading) return <div className="admin-page"><p className="muted">Loading classes...</p></div>;
-  if (error && classes.length === 0) return <div className="admin-page"><p className="error">{error}</p></div>;
+  if (loading) return <LoadingState message="Loading classes..." pageClass="admin-page" />;
+  if (error && classes.length === 0) return <ErrorState message={error} onRefresh={reload} pageClass="admin-page" />;
 
   const totalCommittees = analytics?.totalCommittees ?? 0;
 
   return (
     <div className="admin-page">
-      <div className="admin-page-head">
-        <div>
-          <h1>Classes</h1>
-          <p className="muted">
-            {auth?.role === 'Admin'
-              ? `You manage ${auth.adminClassName}. Other classes are read-only.`
-              : 'Open a class to see its voting, timers and results'}
-          </p>
-        </div>
-        <RefreshButton onRefresh={reload} />
-      </div>
+      <PageHeader
+        title="Classes"
+        subtitle={
+          auth?.role === 'Admin'
+            ? `You manage ${auth.adminClassName}. Other classes are read-only.`
+            : 'Open a class to see its voting, timers and results'
+        }
+        onRefresh={reload}
+      />
 
       <div className="filter-row">
         <input
