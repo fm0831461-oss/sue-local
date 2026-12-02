@@ -139,7 +139,6 @@ h1 { font-size: 1.75rem; font-weight: 800; }
   font-weight: 800;
   letter-spacing: -0.025em;
 }
-.brand-section h1 .highlight { color: var(--primary-hover); }
 .brand-section p { margin: 0; color: var(--text-secondary); font-size: 1rem; }
 
 .input-group { margin-bottom: 1.25rem; }
@@ -219,17 +218,6 @@ h1 { font-size: 1.75rem; font-weight: 800; }
   20%, 80% { transform: translate3d(2px, 0, 0); }
   30%, 50%, 70% { transform: translate3d(-4px, 0, 0); }
   40%, 60% { transform: translate3d(4px, 0, 0); }
-}
-
-/* Legacy centered card (kept for any page still using it) */
-.centered-card {
-  max-width: 420px;
-  margin: 80px auto;
-  padding: 32px;
-  background: white;
-  border-radius: var(--radius-xl);
-  box-shadow: var(--shadow-premium);
-  text-align: center;
 }
 
 /* =========================
@@ -327,7 +315,6 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 }
 .topbar-logo img { width: 30px; height: 30px; object-fit: contain; border-radius: 50%; }
 .topbar-name { font-weight: 800; font-size: 1.15rem; letter-spacing: -0.025em; }
-.topbar-name .highlight { color: var(--primary-hover); }
 
 .topbar-links { display: flex; gap: 6px; flex-wrap: wrap; }
 .topbar-links a {
@@ -363,7 +350,6 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 }
 .card h3 { margin-top: 0; }
 .card:hover { box-shadow: var(--shadow-md); }
-.link-card { text-decoration: none; color: inherit; display: block; }
 
 /* =========================
    Tags
@@ -486,17 +472,6 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .class-winner-item .cw-person { font-weight: 700; }
 
 /* =========================
-   Competitors
-========================= */
-
-.competitor-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border-light); }
-.competitor-name { width: 160px; font-weight: 600; flex-shrink: 0; }
-.competitor-bar-track { flex: 1; background: var(--bg-surface-hover); border-radius: 6px; height: 18px; overflow: hidden; }
-.competitor-bar { background: var(--primary); height: 100%; transition: width 0.3s; }
-.competitor-bar.winner { background: var(--success); }
-.competitor-count { width: 30px; text-align: right; font-weight: 600; }
-
-/* =========================
    Super Admin: users page
 ========================= */
 
@@ -580,7 +555,6 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .admin-brand-logo img { width: 32px; height: 32px; object-fit: contain; border-radius: 50%; }
 .admin-brand-text { display: flex; flex-direction: column; min-width: 0; white-space: nowrap; }
 .admin-brand-title { font-size: 1.2rem; font-weight: 800; letter-spacing: -0.025em; color: #1f2937; }
-.admin-brand-title .highlight { color: var(--primary-hover); }
 .admin-brand-sub { font-size: 0.68rem; font-weight: 600; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.09em; }
 
 .sidebar-collapse-btn {
@@ -616,7 +590,6 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .admin-scope { margin: 0 1rem 0.75rem; padding: 12px 14px; border-radius: var(--radius-md); background: var(--primary-light); border: 1px solid #FECACA; font-size: 13px; color: var(--primary-dark); }
 .admin-scope-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; opacity: 0.8; }
 .admin-scope-class { font-weight: 800; font-size: 16px; margin: 2px 0 6px; }
-.admin-scope-change { color: var(--primary-hover); text-decoration: underline; font-size: 13px; font-weight: 600; }
 .admin-scope-line { font-weight: 700; }
 
 .admin-user { display: flex; align-items: center; gap: 10px; padding: 1rem 1rem 1.25rem; border-top: 1px solid var(--border-light); }
@@ -769,16 +742,6 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 
 .readonly-banner { background: var(--info-bg); border: 1px solid #BFDBFE; color: #1E40AF; padding: 12px 16px; border-radius: var(--radius-md); margin-bottom: 14px; font-weight: 600; }
 .mine-badge { font-size: 11px; font-weight: 700; background: var(--primary); color: white; padding: 2px 8px; border-radius: var(--radius-full); vertical-align: middle; }
-
-.select-class-page { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; background: radial-gradient(circle at top right, rgba(239, 68, 68, 0.07), transparent), #fff; }
-.select-class-card { width: 100%; max-width: 640px; background: white; border: 1px solid var(--border-light); border-radius: 28px; padding: 32px; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.08); }
-.select-class-card h1 { margin: 0 0 6px; }
-.class-pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin: 18px 0; }
-.class-pick { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 14px; background: var(--bg-surface); border: 2px solid var(--border-light); border-radius: var(--radius-md); color: var(--text); text-align: left; }
-.class-pick:hover:not(:disabled) { border-color: var(--primary); background: var(--primary-light); }
-.class-pick.current { border-color: var(--primary); }
-.class-pick-name { font-weight: 800; font-size: 16px; }
-.select-class-actions { display: flex; gap: 10px; justify-content: flex-end; }
 
 /* =========================
    School round (Secretary / Assistant)
