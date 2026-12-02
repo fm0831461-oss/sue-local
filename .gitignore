@@ -1,0 +1,64 @@
+
+# ==============================
+# .NET / ASP.NET Core
+# ==============================
+
+bin/
+obj/
+.vs/
+TestResults/
+[Bb]uild/
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+*.user
+*.suo
+*.cache
+*.log
+
+# Visual Studio temporary files
+*.sln.docstates
+
+# ==============================
+# React / Node.js
+# ==============================
+
+node_modules/
+dist/
+build/
+coverage/
+.npm/
+.parcel-cache/
+.vite/
+
+# ==============================
+# Environment & Secrets
+# ==============================
+
+.env
+.env.*
+!.env.example
+
+# ==============================
+# IDE
+# ==============================
+
+.idea/
+.vscode/
+
+# ==============================
+# Operating System
+# ==============================
+
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ==============================
+# Temporary Files
+# ==============================
+
+*.tmp
+*.bak
+*.swp
