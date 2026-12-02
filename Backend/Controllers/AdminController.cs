@@ -39,11 +39,19 @@ public class AdminController : ControllerBase
         return Ok(await _service.GetNonVotersAsync(classId, electionId));
     }
 
+    private const int MinTimerMinutes = 1;
+    private const int MaxTimerMinutes = 1440;
+    private const string InvalidMinutesMessage = "Minutes must be between 1 and 1440.";
+
+    private static bool IsValidMinutes(int minutes) => minutes >= MinTimerMinutes && minutes <= MaxTimerMinutes;
+
     [HttpPost("classes/{classId}/advance-to-voting")]
     [Authorize(Roles = "Admin")]
     [RequireOwnClass]
     public async Task<IActionResult> AdvanceToVoting(long classId, [FromQuery] int minutes = 60)
     {
+        if (!IsValidMinutes(minutes)) return BadRequest(InvalidMinutesMessage);
+
         var electionId = await _activeElection.GetActiveElectionIdAsync();
         var deadline = DateTime.UtcNow.AddMinutes(minutes);
 
@@ -68,6 +76,8 @@ public class AdminController : ControllerBase
     [RequireOwnClass]
     public async Task<IActionResult> StartRevote(long classId, [FromQuery] int minutes = 30)
     {
+        if (!IsValidMinutes(minutes)) return BadRequest(InvalidMinutesMessage);
+
         var electionId = await _activeElection.GetActiveElectionIdAsync();
         var (success, message) = await _service.StartRevoteAsync(classId, electionId, minutes);
         if (!success) return BadRequest(message);
@@ -79,6 +89,8 @@ public class AdminController : ControllerBase
     [RequireOwnClass]
     public async Task<IActionResult> ExtendTimer(long classId, [FromBody] ExtendTimerRequestDto request)
     {
+        if (!IsValidMinutes(request.AdditionalMinutes)) return BadRequest(InvalidMinutesMessage);
+
         var electionId = await _activeElection.GetActiveElectionIdAsync();
         var (success, message) = await _service.ExtendTimerAsync(classId, electionId, request.AdditionalMinutes);
         if (!success) return BadRequest(message);
