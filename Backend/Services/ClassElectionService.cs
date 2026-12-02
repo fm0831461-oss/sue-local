@@ -62,11 +62,15 @@ public class ClassElectionService : IClassElectionService
     private readonly IHubContext<VotingHub> _hub;
     private readonly IDbLockService _locks;
     private readonly SueOptions _opt;
+    private readonly int _closingGraceSeconds;
 
     public ClassElectionService(
         AppDbContext context, ILookupService lookups, IStudentService students,
-        IMemoryCache cache, IHubContext<VotingHub> hub, IDbLockService locks, IOptions<SueOptions> options)
+        IMemoryCache cache, IHubContext<VotingHub> hub, IDbLockService locks, IOptions<SueOptions> options,
+        IConfiguration config)
     {
+        // Same grace the PhaseTimerBackgroundService waits after the deadline before it closes the voting.
+        _closingGraceSeconds = Math.Max(0, config.GetValue<int?>("TimerSettings:ClosingGraceSeconds") ?? 60);
         _context = context;
         _lookups = lookups;
         _students = students;
@@ -631,6 +635,15 @@ public class ClassElectionService : IClassElectionService
             var st = await LoadStateAsync(electionId, classId);
             if (st.PhaseName != "Voting")
                 return new SubmitVoteResponseDto { Success = false, Message = "Voting is not open for your class right now." };
+
+            // Submits are accepted until deadline + grace (the UI tells students to finish during the grace period),
+            // even if the timer has not closed the voting yet.
+            var deadline = st.StagePhases
+                .Where(p => p.StatusId == st.Lk.VotingId && p.VotingDeadline != null)
+                .Select(p => p.VotingDeadline)
+                .Max();
+            if (deadline.HasValue && DateTime.UtcNow > deadline.Value.AddSeconds(_closingGraceSeconds))
+                return new SubmitVoteResponseDto { Success = false, Message = "The voting time is over." };
 
             var ballot = await BuildBallotAsync(st, studentId);
             if (ballot.Count == 0)
