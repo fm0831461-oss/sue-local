@@ -1,38 +1,3 @@
-// import axios from 'axios';
-
-// // Change this if your backend runs on a different port (check the
-// // "Now listening on: ..." line when you run `dotnet run`).
-// export const API_BASE_URL = 'http://localhost:5000/api';
-// export const HUB_URL = 'http://localhost:5000/hubs/voting';
-// // export const API_BASE_URL = 'http://localhost:5237/api';
-// // export const HUB_URL = 'http://localhost:5237/hubs/voting';
-
-// const client = axios.create({ baseURL: API_BASE_URL });
-
-// client.interceptors.request.use((config) => {
-//   const token = localStorage.getItem('token');
-//   if (token) {
-//     config.headers.Authorization = `Bearer ${token}`;
-//   }
-//   return config;
-// });
-
-// client.interceptors.response.use(
-//   (response) => response,
-//   (error) => {
-//     if (error.response && error.response.status === 401) {
-//       localStorage.removeItem('token');
-//       window.location.href = '/login';
-//     }
-//     return Promise.reject(error);
-//   }
-// );
-
-// export default client;
-
-
-
-
 import axios from 'axios';
 
 // Configured via Vite env vars (VITE_API_BASE_URL, VITE_HUB_URL) with localhost defaults.
