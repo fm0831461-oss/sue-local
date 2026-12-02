@@ -26,7 +26,7 @@ public class VotingController : ControllerBase
     public async Task<IActionResult> GetStatus()
     {
         var classId = User.GetClassId();
-        if (classId == null) return BadRequest("You are not assigned to a class.");
+        if (classId == null) return BadRequest(new { message = "You are not assigned to a class." });
         var electionId = await _activeElection.GetActiveElectionIdAsync();
         return Ok(await _service.GetVotingStatusAsync(User.GetUserId(), classId.Value, electionId));
     }
@@ -35,7 +35,7 @@ public class VotingController : ControllerBase
     public async Task<IActionResult> GetBallot([FromQuery] string roundType = "Normal", [FromQuery] int roundNumber = 1)
     {
         var classId = User.GetClassId();
-        if (classId == null) return BadRequest("You are not assigned to a class.");
+        if (classId == null) return BadRequest(new { message = "You are not assigned to a class." });
         var electionId = await _activeElection.GetActiveElectionIdAsync();
         return Ok(await _service.GetBallotAsync(User.GetUserId(), classId.Value, electionId));
     }
@@ -45,11 +45,11 @@ public class VotingController : ControllerBase
         [FromQuery] string roundType = "Normal", [FromQuery] int roundNumber = 1)
     {
         var classId = User.GetClassId();
-        if (classId == null) return BadRequest("You are not assigned to a class.");
+        if (classId == null) return BadRequest(new { message = "You are not assigned to a class." });
         var electionId = await _activeElection.GetActiveElectionIdAsync();
 
         var (success, message) = await _service.SaveDraftAsync(User.GetUserId(), classId.Value, electionId, request.CommitteeId, request.CandidateId);
-        if (!success) return BadRequest(message);
+        if (!success) return BadRequest(new { message });
         return Ok(new { message });
     }
 
@@ -57,7 +57,7 @@ public class VotingController : ControllerBase
     public async Task<IActionResult> Submit([FromQuery] string roundType = "Normal", [FromQuery] int roundNumber = 1)
     {
         var classId = User.GetClassId();
-        if (classId == null) return BadRequest("You are not assigned to a class.");
+        if (classId == null) return BadRequest(new { message = "You are not assigned to a class." });
         var electionId = await _activeElection.GetActiveElectionIdAsync();
 
         var result = await _service.SubmitAsync(User.GetUserId(), classId.Value, electionId);
@@ -69,7 +69,7 @@ public class VotingController : ControllerBase
     public async Task<IActionResult> HasSubmitted([FromQuery] string roundType = "Normal", [FromQuery] int roundNumber = 1)
     {
         var classId = User.GetClassId();
-        if (classId == null) return BadRequest("You are not assigned to a class.");
+        if (classId == null) return BadRequest(new { message = "You are not assigned to a class." });
         var electionId = await _activeElection.GetActiveElectionIdAsync();
         var submitted = await _service.HasSubmittedAsync(User.GetUserId(), classId.Value, electionId);
         return Ok(new { submitted });

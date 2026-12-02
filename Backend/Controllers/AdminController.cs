@@ -50,13 +50,13 @@ public class AdminController : ControllerBase
     [RequireOwnClass]
     public async Task<IActionResult> AdvanceToVoting(long classId, [FromQuery] int minutes = 60)
     {
-        if (!IsValidMinutes(minutes)) return BadRequest(InvalidMinutesMessage);
+        if (!IsValidMinutes(minutes)) return BadRequest(new { message = InvalidMinutesMessage });
 
         var electionId = await _activeElection.GetActiveElectionIdAsync();
         var deadline = DateTime.UtcNow.AddMinutes(minutes);
 
         var (success, message) = await _service.AdvanceToVotingAsync(classId, electionId, User.GetUserId(), deadline);
-        if (!success) return BadRequest(message);
+        if (!success) return BadRequest(new { message });
         return Ok(new { message, votingDeadline = new DateTimeOffset(deadline) });
     }
 
@@ -67,7 +67,7 @@ public class AdminController : ControllerBase
     {
         var electionId = await _activeElection.GetActiveElectionIdAsync();
         var (success, message) = await _service.CloseVotingAsync(classId, electionId);
-        if (!success) return BadRequest(message);
+        if (!success) return BadRequest(new { message });
         return Ok(new { message });
     }
 
@@ -76,11 +76,11 @@ public class AdminController : ControllerBase
     [RequireOwnClass]
     public async Task<IActionResult> StartRevote(long classId, [FromQuery] int minutes = 30)
     {
-        if (!IsValidMinutes(minutes)) return BadRequest(InvalidMinutesMessage);
+        if (!IsValidMinutes(minutes)) return BadRequest(new { message = InvalidMinutesMessage });
 
         var electionId = await _activeElection.GetActiveElectionIdAsync();
         var (success, message) = await _service.StartRevoteAsync(classId, electionId, minutes);
-        if (!success) return BadRequest(message);
+        if (!success) return BadRequest(new { message });
         return Ok(new { message });
     }
 
@@ -89,11 +89,11 @@ public class AdminController : ControllerBase
     [RequireOwnClass]
     public async Task<IActionResult> ExtendTimer(long classId, [FromBody] ExtendTimerRequestDto request)
     {
-        if (!IsValidMinutes(request.AdditionalMinutes)) return BadRequest(InvalidMinutesMessage);
+        if (!IsValidMinutes(request.AdditionalMinutes)) return BadRequest(new { message = InvalidMinutesMessage });
 
         var electionId = await _activeElection.GetActiveElectionIdAsync();
         var (success, message) = await _service.ExtendTimerAsync(classId, electionId, request.AdditionalMinutes);
-        if (!success) return BadRequest(message);
+        if (!success) return BadRequest(new { message });
         return Ok(new { message });
     }
 
@@ -112,7 +112,7 @@ public class AdminController : ControllerBase
     {
         var electionId = await _activeElection.GetActiveElectionIdAsync();
         var (success, message) = await _service.AnnounceAsync(classId, electionId);
-        if (!success) return BadRequest(message);
+        if (!success) return BadRequest(new { message });
         return Ok(new { message });
     }
 

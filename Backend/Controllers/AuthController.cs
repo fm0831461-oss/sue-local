@@ -46,7 +46,7 @@ public class AuthController : ControllerBase
                 Response.Headers.RetryAfter = blockedRetrySeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 return StatusCode(StatusCodes.Status429TooManyRequests, new { message = TooManyAttemptsMessage });
             }
-            return Unauthorized("Invalid email or password.");
+            return Unauthorized(new { message = "Invalid email or password." });
         }
 
         _throttle.Clear(request.Email);

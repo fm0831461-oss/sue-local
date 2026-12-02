@@ -62,31 +62,31 @@ public class SchoolElectionController : ControllerBase
     [HttpPost("admin/start-nomination")]
     [Authorize(Roles = "SuperAdmin")]
     public async Task<IActionResult> StartNomination([FromQuery] int minutes = 30)
-        => !IsValidMinutes(minutes) ? BadRequest(InvalidMinutesMessage)
+        => !IsValidMinutes(minutes) ? BadRequest(new { message = InvalidMinutesMessage })
             : ToResult(await _service.StartNominationAsync(await _activeElection.GetActiveElectionIdAsync(), minutes));
 
     [HttpPost("admin/open-secretary-voting")]
     [Authorize(Roles = "SuperAdmin")]
     public async Task<IActionResult> OpenSecretaryVoting([FromQuery] int minutes = 30)
-        => !IsValidMinutes(minutes) ? BadRequest(InvalidMinutesMessage)
+        => !IsValidMinutes(minutes) ? BadRequest(new { message = InvalidMinutesMessage })
             : ToResult(await _service.OpenSecretaryVotingAsync(await _activeElection.GetActiveElectionIdAsync(), minutes));
 
     [HttpPost("admin/open-assistant-nomination")]
     [Authorize(Roles = "SuperAdmin")]
     public async Task<IActionResult> OpenAssistantNomination([FromQuery] int minutes = 30)
-        => !IsValidMinutes(minutes) ? BadRequest(InvalidMinutesMessage)
+        => !IsValidMinutes(minutes) ? BadRequest(new { message = InvalidMinutesMessage })
             : ToResult(await _service.OpenAssistantNominationAsync(await _activeElection.GetActiveElectionIdAsync(), minutes));
 
     [HttpPost("admin/open-assistant-voting")]
     [Authorize(Roles = "SuperAdmin")]
     public async Task<IActionResult> OpenAssistantVoting([FromQuery] int minutes = 30)
-        => !IsValidMinutes(minutes) ? BadRequest(InvalidMinutesMessage)
+        => !IsValidMinutes(minutes) ? BadRequest(new { message = InvalidMinutesMessage })
             : ToResult(await _service.OpenAssistantVotingAsync(await _activeElection.GetActiveElectionIdAsync(), minutes));
 
     [HttpPost("admin/open-committees-nomination")]
     [Authorize(Roles = "SuperAdmin")]
     public async Task<IActionResult> OpenCommitteesNomination([FromQuery] int minutes = 30)
-        => !IsValidMinutes(minutes) ? BadRequest(InvalidMinutesMessage)
+        => !IsValidMinutes(minutes) ? BadRequest(new { message = InvalidMinutesMessage })
             : ToResult(await _service.OpenCommitteesNominationAsync(await _activeElection.GetActiveElectionIdAsync(), minutes));
 
     [HttpPost("admin/assign-remaining")]
@@ -97,7 +97,7 @@ public class SchoolElectionController : ControllerBase
     [HttpPost("admin/open-committees-voting")]
     [Authorize(Roles = "SuperAdmin")]
     public async Task<IActionResult> OpenCommitteesVoting([FromQuery] int minutes = 30)
-        => !IsValidMinutes(minutes) ? BadRequest(InvalidMinutesMessage)
+        => !IsValidMinutes(minutes) ? BadRequest(new { message = InvalidMinutesMessage })
             : ToResult(await _service.OpenCommitteesVotingAsync(await _activeElection.GetActiveElectionIdAsync(), minutes));
 
     [HttpPost("admin/close-voting")]
@@ -108,19 +108,19 @@ public class SchoolElectionController : ControllerBase
     [HttpPost("admin/start-revote")]
     [Authorize(Roles = "SuperAdmin")]
     public async Task<IActionResult> StartRevote([FromQuery] int minutes = 15)
-        => !IsValidMinutes(minutes) ? BadRequest(InvalidMinutesMessage)
+        => !IsValidMinutes(minutes) ? BadRequest(new { message = InvalidMinutesMessage })
             : ToResult(await _service.StartRevoteAsync(await _activeElection.GetActiveElectionIdAsync(), minutes));
 
     [HttpPost("admin/back-to-nomination")]
     [Authorize(Roles = "SuperAdmin")]
     public async Task<IActionResult> BackToNomination([FromQuery] int minutes = 30)
-        => !IsValidMinutes(minutes) ? BadRequest(InvalidMinutesMessage)
+        => !IsValidMinutes(minutes) ? BadRequest(new { message = InvalidMinutesMessage })
             : ToResult(await _service.BackToNominationAsync(await _activeElection.GetActiveElectionIdAsync(), minutes));
 
     [HttpPost("admin/extend")]
     [Authorize(Roles = "SuperAdmin")]
     public async Task<IActionResult> Extend([FromQuery] int minutes = 10)
-        => !IsValidMinutes(minutes) ? BadRequest(InvalidMinutesMessage)
+        => !IsValidMinutes(minutes) ? BadRequest(new { message = InvalidMinutesMessage })
             : ToResult(await _service.ExtendAsync(await _activeElection.GetActiveElectionIdAsync(), minutes));
 
     [HttpPost("admin/announce")]
@@ -130,7 +130,7 @@ public class SchoolElectionController : ControllerBase
 
     private IActionResult ToResult((bool success, string message) result)
     {
-        if (!result.success) return BadRequest(result.message);
+        if (!result.success) return BadRequest(new { message = result.message });
         return Ok(new { message = result.message });
     }
 }
