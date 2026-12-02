@@ -1,5 +1,6 @@
 import { createContext, useContext, useState } from 'react';
-import client, { clearAuthStorage } from '../api/client';
+import { clearAuthStorage } from '../api/client';
+import { loginRequest } from '../api/auth';
 
 const AuthContext = createContext(null);
 
@@ -23,12 +24,7 @@ export function AuthProvider({ children }) {
   });
 
   const login = async (email, password) => {
-    const response = await client.post('/Auth/login', {
-      email,
-      password
-    });
-
-    const { token, role, classId, className, fullName } = response.data;
+    const { token, role, classId, className, fullName } = await loginRequest(email, password);
 
     localStorage.setItem('token', token);
     localStorage.setItem('role', role);

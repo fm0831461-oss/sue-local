@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import client, { getErrorMessage } from '../api/client';
+import { getErrorMessage } from '../api/client';
+import { getMyCompetitors } from '../api/election';
 import useAutoRefresh from '../hooks/useAutoRefresh';
 import { TrophyIcon } from '../components/icons';
 
@@ -9,8 +10,8 @@ export default function MyCompetitors() {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    client.get('/Election/my-competitors')
-      .then((res) => { setData(res.data); setNotFound(false); setError(''); })
+    getMyCompetitors()
+      .then((res) => { setData(res); setNotFound(false); setError(''); })
       .catch((err) => {
         if (err?.response?.status === 404) setNotFound(true);
         else setError(getErrorMessage(err));
@@ -19,8 +20,8 @@ export default function MyCompetitors() {
 
   // Poll only while nominated and waiting for the committee result to be announced.
   useAutoRefresh(
-    () => client.get('/Election/my-competitors')
-      .then((res) => { setData(res.data); setNotFound(false); setError(''); })
+    () => getMyCompetitors()
+      .then((res) => { setData(res); setNotFound(false); setError(''); })
       .catch((err) => {
         if (err?.response?.status === 404) setNotFound(true);
       }),

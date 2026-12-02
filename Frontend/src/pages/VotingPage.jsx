@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import * as signalR from '@microsoft/signalr';
-import client, { HUB_URL, getErrorMessage } from '../api/client';
+import { HUB_URL, getErrorMessage } from '../api/client';
+import { getBallot, getHasSubmitted, getVotingStatus, saveDraft, submitVote } from '../api/voting';
 import { useAuth } from '../context/AuthContext';
 import StageStepper from '../components/StageStepper';
 import useAutoRefresh from '../hooks/useAutoRefresh';
@@ -44,52 +45,52 @@ export default function VotingPage() {
 
   const load = async (rt, rn) => {
     try {
-      const [ballotRes, submittedRes] = await Promise.all([
-        client.get('/Voting/ballot', { params: { roundType: rt, roundNumber: rn } }),
-        client.get('/Voting/has-submitted', { params: { roundType: rt, roundNumber: rn } }),
+      const [ballotData, submittedData] = await Promise.all([
+        getBallot(rt, rn),
+        getHasSubmitted(rt, rn),
       ]);
 
-      setBallot(ballotRes.data);
+      setBallot(ballotData);
       loadedKeyRef.current = `${rt}|${rn}`;
 
-      setSubmitted(submittedRes.data.submitted);
+      setSubmitted(submittedData.submitted);
 
       const initialChoices = {};
-      ballotRes.data.forEach((c) => {
+      ballotData.forEach((c) => {
         if (c.myDraftCandidateId) initialChoices[c.committeeId] = c.myDraftCandidateId;
       });
       setChoices(initialChoices);
     } catch (err) {
-      setMessage(err.response?.data?.message || 'Could not load voting information.');
+      setMessage(getErrorMessage(err) || 'Could not load voting information.');
     }
   };
 
   // Ask the backend which phase/round applies to this student right now, then load that ballot.
   const loadStatus = async (silent = false) => {
     try {
-      const res = await client.get('/Voting/status');
-      setPhase(res.data.phase);
-      setStage(res.data.stage);
-      setStageLabel(res.data.stageLabel);
-      setStageNumber(res.data.stageNumber);
-      setVotingDeadline(res.data.votingDeadline);
-      setRoundType(res.data.roundType);
-      setRoundNumber(res.data.roundNumber);
-      setSubmitted(res.data.hasSubmittedThisRound);
+      const data = await getVotingStatus();
+      setPhase(data.phase);
+      setStage(data.stage);
+      setStageLabel(data.stageLabel);
+      setStageNumber(data.stageNumber);
+      setVotingDeadline(data.votingDeadline);
+      setRoundType(data.roundType);
+      setRoundNumber(data.roundNumber);
+      setSubmitted(data.hasSubmittedThisRound);
 
-      const key = `${res.data.roundType}|${res.data.roundNumber}`;
-      if (res.data.phase === 'Voting' && !res.data.hasSubmittedThisRound) {
+      const key = `${data.roundType}|${data.roundNumber}`;
+      if (data.phase === 'Voting' && !data.hasSubmittedThisRound) {
         // Only (re)load the ballot when it is missing or the step/round changed,
         // so the background refresh never wipes what the student is choosing.
         if (ballotRef.current.length === 0 || loadedKeyRef.current !== key) {
-          await load(res.data.roundType, res.data.roundNumber);
+          await load(data.roundType, data.roundNumber);
         }
-      } else if (res.data.phase !== 'Voting' && ballotRef.current.length > 0) {
+      } else if (data.phase !== 'Voting' && ballotRef.current.length > 0) {
         setBallot([]);
         loadedKeyRef.current = '';
       }
     } catch (err) {
-      if (!silent) setMessage(err.response?.data?.message || 'Could not load voting status.');
+      if (!silent) setMessage(getErrorMessage(err) || 'Could not load voting status.');
     }
   };
   loadStatusRef.current = loadStatus;
@@ -235,7 +236,7 @@ export default function VotingPage() {
     setChoices((prev) => ({ ...prev, [committeeId]: candidateId }));
     setSavingDrafts((n) => n + 1);
     try {
-      await client.put('/Voting/draft', { committeeId, candidateId }, { params: { roundType, roundNumber } });
+      await saveDraft(committeeId, candidateId, roundType, roundNumber);
       setMessage('');
     } catch (err) {
       setChoices((prev) => {
@@ -258,8 +259,8 @@ export default function VotingPage() {
     if (submitting || savingDrafts > 0) return;
     setSubmitting(true);
     try {
-      const res = await client.post('/Voting/submit', null, { params: { roundType, roundNumber } });
-      setMessage(res.data.message);
+      const res = await submitVote(roundType, roundNumber);
+      setMessage(res.message);
       setSubmitted(true);
       setShowConfirm(false);
     } catch (err) {

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import client, { getErrorMessage } from '../api/client';
+import { getErrorMessage } from '../api/client';
+import { getCommittees, getMyNomination, getStage, nominate } from '../api/election';
 import StageStepper from '../components/StageStepper';
 import useAutoRefresh from '../hooks/useAutoRefresh';
 
@@ -15,14 +16,14 @@ export default function NominationPage() {
   const load = async (silent = false) => {
     if (!silent) setLoading(true);
     try {
-      const [committeesRes, myNomRes, stageRes] = await Promise.all([
-        client.get('/Election/committees'),
-        client.get('/Election/my-nomination'),
-        client.get('/Election/stage'),
+      const [committeesData, myNomData, stageData] = await Promise.all([
+        getCommittees(),
+        getMyNomination(),
+        getStage(),
       ]);
-      setCommittees(committeesRes.data);
-      setMyNomination(myNomRes.data);
-      setStage(stageRes.data);
+      setCommittees(committeesData);
+      setMyNomination(myNomData);
+      setStage(stageData);
     } catch (err) {
       if (!silent) setMessage(getErrorMessage(err));
     } finally {
@@ -39,8 +40,8 @@ export default function NominationPage() {
     if (!confirmTarget) return;
     setMessage('');
     try {
-      const res = await client.post('/Election/nominate', { committeeId: confirmTarget.committeeId });
-      setMessage(res.data.message);
+      const res = await nominate(confirmTarget.committeeId);
+      setMessage(res.message);
       await load();
     } catch (err) {
       setMessage(getErrorMessage(err));

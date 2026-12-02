@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import client, { getErrorMessage } from '../api/client';
+import { getErrorMessage } from '../api/client';
+import { getClassResults } from '../api/election';
 import useAutoRefresh from '../hooks/useAutoRefresh';
 import RefreshButton from '../components/RefreshButton';
 import { SparklesIcon, UsersIcon, TrophyIcon } from '../components/icons';
@@ -12,9 +13,9 @@ export default function WinnersPage() {
 
   const loadResults = useCallback(async () => {
     try {
-      const res = await client.get('/Election/results');
-      setAnnounced(Boolean(res.data.announced));
-      setWinners(res.data.winners || []);
+      const data = await getClassResults();
+      setAnnounced(Boolean(data.announced));
+      setWinners(data.winners || []);
       setError('');
     } catch (err) {
       setError(getErrorMessage(err));
