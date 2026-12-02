@@ -131,6 +131,7 @@ builder.Services.AddRateLimiter(options =>
     });
 });
 
+builder.Services.AddSingleton<ILoginThrottle, LoginThrottle>();
 builder.Services.AddScoped<ITokenService, TokenService>();
 builder.Services.AddScoped<IDbLockService, DbLockService>();
 builder.Services.AddScoped<IActiveElectionService, ActiveElectionService>();
