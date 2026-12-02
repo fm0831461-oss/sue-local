@@ -9,15 +9,21 @@ public class PhaseTimerBackgroundService : BackgroundService
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly IHubContext<VotingHub> _hub;
     private readonly IConfiguration _config;
+    private readonly ILogger<PhaseTimerBackgroundService> _logger;
 
     private readonly Dictionary<long, DateTime> _warned = new();
     private readonly Dictionary<long, DateTime> _closingNow = new();
 
-    public PhaseTimerBackgroundService(IServiceScopeFactory scopeFactory, IHubContext<VotingHub> hub, IConfiguration config)
+    public PhaseTimerBackgroundService(
+        IServiceScopeFactory scopeFactory,
+        IHubContext<VotingHub> hub,
+        IConfiguration config,
+        ILogger<PhaseTimerBackgroundService> logger)
     {
         _scopeFactory = scopeFactory;
         _hub = hub;
         _config = config;
+        _logger = logger;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -31,21 +37,28 @@ public class PhaseTimerBackgroundService : BackgroundService
             {
                 using var scope = _scopeFactory.CreateScope();
                 var activeElection = scope.ServiceProvider.GetRequiredService<IActiveElectionService>();
-                var electionId = await activeElection.GetActiveElectionIdAsync();
+                var electionId = await activeElection.GetActiveElectionIdOrNullAsync();
+                if (electionId == null)
+                {
+                    _warned.Clear();
+                    _closingNow.Clear();
+                    await Task.Delay(TimeSpan.FromSeconds(10), stoppingToken);
+                    continue;
+                }
 
                 try
                 {
-                    await scope.ServiceProvider.GetRequiredService<ISchoolElectionService>().AutoCloseExpiredAsync(electionId);
+                    await scope.ServiceProvider.GetRequiredService<ISchoolElectionService>().AutoCloseExpiredAsync(electionId.Value);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    Console.Error.WriteLine($"School round auto-close failed: {ex.Message}");
+                    _logger.LogError(ex, "School round auto-close failed for election {ElectionId}", electionId.Value);
                 }
 
                 var classes = scope.ServiceProvider.GetRequiredService<IClassElectionService>();
                 var now = DateTime.UtcNow;
 
-                foreach (var (classId, deadline) in await classes.GetVotingDeadlinesAsync(electionId))
+                foreach (var (classId, deadline) in await classes.GetVotingDeadlinesAsync(electionId.Value))
                 {
                     var minutesLeft = (deadline - now).TotalMinutes;
 
@@ -68,7 +81,7 @@ public class PhaseTimerBackgroundService : BackgroundService
 
                     if ((now - deadline).TotalSeconds >= graceSeconds)
                     {
-                        await classes.CloseVotingIfStillOpenAsync(classId, electionId, deadline);
+                        await classes.CloseVotingIfStillOpenAsync(classId, electionId.Value, deadline);
                         _warned.Remove(classId);
                         _closingNow.Remove(classId);
                     }
@@ -76,7 +89,7 @@ public class PhaseTimerBackgroundService : BackgroundService
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                Console.Error.WriteLine($"Phase timer error: {ex.Message}");
+                _logger.LogError(ex, "Phase timer tick failed");
             }
 
             await Task.Delay(TimeSpan.FromSeconds(10), stoppingToken);
