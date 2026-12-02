@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import client, { getErrorMessage } from '../api/client';
+import { getErrorMessage } from '../api/client';
+import { getSuperAdminAdmins, getSuperAdminOverview, getSuperAdminStudents } from '../api/superAdmin';
 import RefreshButton from '../components/RefreshButton';
 import { LockIcon } from '../components/icons';
 
@@ -30,13 +31,13 @@ export default function SuperAdminDashboard() {
   const load = useCallback(async () => {
     try {
       const [o, a, s] = await Promise.all([
-        client.get('/SuperAdmin/overview'),
-        client.get('/SuperAdmin/admins'),
-        client.get('/SuperAdmin/students'),
+        getSuperAdminOverview(),
+        getSuperAdminAdmins(),
+        getSuperAdminStudents(),
       ]);
-      setOverview(o.data);
-      setAdmins(a.data);
-      setStudents(s.data);
+      setOverview(o);
+      setAdmins(a);
+      setStudents(s);
       setError('');
     } catch (err) {
       setError(getErrorMessage(err));

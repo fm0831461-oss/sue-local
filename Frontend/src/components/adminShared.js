@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import client, { getErrorMessage } from '../api/client';
+import { getErrorMessage } from '../api/client';
+import { getClasses, getTurnout } from '../api/admin';
+import { getAnalytics } from '../api/analytics';
 
 export const PHASES = [
   { key: 'Nomination', label: 'Nomination', color: '#e0a458' },
@@ -41,12 +43,12 @@ export function useAdminData(intervalMs = 5000, enabled = true) {
       return;
     }
     try {
-      const [classesRes, turnoutRes, analyticsRes] = await Promise.all([
-        client.get('/Admin/classes'),
-        client.get('/Admin/turnout'),
-        client.get('/Admin/analytics'),
+      const [classesData, turnoutData, analyticsData] = await Promise.all([
+        getClasses(),
+        getTurnout(),
+        getAnalytics(),
       ]);
-      setData({ classes: classesRes.data, turnout: turnoutRes.data, analytics: analyticsRes.data });
+      setData({ classes: classesData, turnout: turnoutData, analytics: analyticsData });
       setUpdatedAt(new Date());
       setError('');
     } catch (err) {

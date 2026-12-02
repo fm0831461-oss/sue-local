@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import client, { getErrorMessage } from '../api/client';
+import { getErrorMessage } from '../api/client';
+import {
+  getSchoolRoundMe,
+  nominateSchool,
+  nominateSchoolCommittee,
+  voteSchool,
+  voteSchoolCommittees,
+} from '../api/schoolRound';
 import RefreshButton from '../components/RefreshButton';
 import { minutesLeft } from '../components/adminShared';
 import { SchoolIcon, TrophyIcon, CheckCircleIcon, EyeIcon } from '../components/icons';
@@ -16,8 +23,8 @@ export default function SchoolRoundPage() {
 
   const load = useCallback(async () => {
     try {
-      const res = await client.get('/SchoolElection/me');
-      setData(res.data);
+      const me = await getSchoolRoundMe();
+      setData(me);
       setError('');
     } catch (err) {
       setError(getErrorMessage(err));
@@ -34,7 +41,7 @@ export default function SchoolRoundPage() {
     setBusy(true);
     try {
       const res = await fn();
-      setMessage(res.data.message);
+      setMessage(res.message);
       await load();
       return true;
     } catch (err) {
@@ -48,7 +55,7 @@ export default function SchoolRoundPage() {
   const nominate = () => {
     const what = data.position === 'Assistant Secretary' ? 'school Assistant Secretary' : 'school Secretary';
     if (!window.confirm(`Nominate yourself for ${what}?\n\nYou cannot withdraw once you have nominated.`)) return;
-    run(() => client.post('/SchoolElection/nominate'));
+    run(() => nominateSchool());
   };
 
   const joinCommittee = (committee) => {
@@ -56,7 +63,7 @@ export default function SchoolRoundPage() {
       `Run for ${committee.committeeName}?\n\nYou can only pick one committee and you cannot change or withdraw afterwards.`
     );
     if (!ok) return;
-    run(() => client.post('/SchoolElection/nominate-committee', { committeeId: committee.committeeId }));
+    run(() => nominateSchoolCommittee(committee.committeeId));
   };
 
   const submitVote = async () => {
@@ -66,7 +73,7 @@ export default function SchoolRoundPage() {
       `Vote for ${choice.fullName} (${choice.className}) as school ${data.position}?\n\nYou cannot change your vote.`
     );
     if (!ok) return;
-    if (await run(() => client.post('/SchoolElection/vote', { candidateId: picked }))) setPicked(null);
+    if (await run(() => voteSchool(picked))) setPicked(null);
   };
 
   const submitCommitteeVotes = async () => {
@@ -76,10 +83,8 @@ export default function SchoolRoundPage() {
     });
     const ok = window.confirm(`Submit your votes?\n\n${lines.join('\n')}\n\nYou cannot change them afterwards.`);
     if (!ok) return;
-    const body = {
-      picks: data.committees.map((c) => ({ committeeId: c.committeeId, candidateId: picks[c.committeeId] })),
-    };
-    if (await run(() => client.post('/SchoolElection/vote-committees', body))) setPicks({});
+    const committeePicks = data.committees.map((c) => ({ committeeId: c.committeeId, candidateId: picks[c.committeeId] }));
+    if (await run(() => voteSchoolCommittees(committeePicks))) setPicks({});
   };
 
   if (error && !data) {

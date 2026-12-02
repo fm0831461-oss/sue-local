@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import client, { getErrorMessage } from '../api/client';
+import { getErrorMessage } from '../api/client';
+import { getSchoolRoundAdminStatus, runSchoolRoundAdminAction } from '../api/schoolRound';
 import { useAuth } from '../context/AuthContext';
 import RefreshButton from '../components/RefreshButton';
 import { minutesLeft } from '../components/adminShared';
@@ -70,8 +71,8 @@ export default function AdminSchoolRound() {
 
   const load = useCallback(async () => {
     try {
-      const res = await client.get('/SchoolElection/admin/status');
-      setData(res.data);
+      const status = await getSchoolRoundAdminStatus();
+      setData(status);
       setError('');
     } catch (err) {
       setError(getErrorMessage(err));
@@ -86,8 +87,8 @@ export default function AdminSchoolRound() {
 
   const act = async (path, params) => {
     try {
-      const res = await client.post(`/SchoolElection/admin/${path}`, null, { params });
-      setMessage(res.data.message);
+      const res = await runSchoolRoundAdminAction(path, params);
+      setMessage(res.message);
       await load();
     } catch (err) {
       setMessage(getErrorMessage(err));

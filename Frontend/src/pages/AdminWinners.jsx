@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import client, { getErrorMessage } from '../api/client';
+import { getErrorMessage } from '../api/client';
+import { getAnalyticsWinners } from '../api/analytics';
 import RefreshButton from '../components/RefreshButton';
 import { SchoolIcon, UsersIcon, TrophyIcon } from '../components/icons';
 
@@ -11,8 +12,8 @@ export default function AdminWinners() {
 
   const load = async () => {
     try {
-      const res = await client.get('/Admin/analytics/winners');
-      setData(res.data);
+      const winnersData = await getAnalyticsWinners();
+      setData(winnersData);
       setError('');
     } catch (err) {
       setError(getErrorMessage(err));

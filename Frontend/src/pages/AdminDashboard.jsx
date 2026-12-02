@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import client, { getErrorMessage } from '../api/client';
+import { getErrorMessage } from '../api/client';
+import { getElectionStatus, resetElection, startElection } from '../api/superAdmin';
 import { useAuth } from '../context/AuthContext';
 import { DonutChart, HBars, StackedBar } from '../components/charts';
 import { PHASES, minutesLeft, pct, phaseColor, phaseLabel, useAdminData } from '../components/adminShared';
@@ -39,8 +40,8 @@ export default function AdminDashboard() {
     if (!isSuperAdmin) return;
     setStatusLoading(true);
     try {
-      const res = await client.get('/SuperAdmin/election-status');
-      setElectionStatus(res.data);
+      const data = await getElectionStatus();
+      setElectionStatus(data);
     } catch (err) {
       setActionFeedback({ type: 'error', text: getErrorMessage(err) });
     } finally {
@@ -60,9 +61,8 @@ export default function AdminDashboard() {
     setActionFeedback(null);
 
     try {
-      const endpoint = action === 'start' ? '/SuperAdmin/election/start' : '/SuperAdmin/election/reset';
-      const res = await client.post(endpoint);
-      setActionFeedback({ type: 'success', text: res.data?.message || 'Operation completed successfully.' });
+      const res = action === 'start' ? await startElection() : await resetElection();
+      setActionFeedback({ type: 'success', text: res?.message || 'Operation completed successfully.' });
       // Updating election status toggles adminDataEnabled, which cleanly triggers or clears useAdminData.
       await loadElectionStatus();
     } catch (err) {

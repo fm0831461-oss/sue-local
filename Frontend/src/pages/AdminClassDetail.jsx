@@ -1,6 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Navigate, useParams } from 'react-router-dom';
-import client, { getErrorMessage } from '../api/client';
+import { getErrorMessage } from '../api/client';
+import {
+  advanceToVoting as advanceToVotingApi,
+  announceClass,
+  closeVoting as closeVotingApi,
+  extendTimer as extendTimerApi,
+  getClasses,
+  getClassNonVoters,
+  getClassResults,
+  getClassStudents,
+  startRevote as startRevoteApi,
+} from '../api/admin';
 import { useAuth } from '../context/AuthContext';
 import RefreshButton from '../components/RefreshButton';
 import StageStepper from '../components/StageStepper';
@@ -32,15 +43,15 @@ export default function AdminClassDetail() {
   const load = useCallback(async () => {
     if (isWrongClass) return;
     const [resultsRes, classesRes, studentsRes] = await Promise.allSettled([
-      client.get(`/Admin/classes/${classId}/results`),
-      client.get('/Admin/classes'),
-      client.get(`/Admin/classes/${classId}/students`),
+      getClassResults(classId),
+      getClasses(),
+      getClassStudents(classId),
     ]);
 
-    if (studentsRes.status === 'fulfilled') setStudents(studentsRes.value.data);
-    if (resultsRes.status === 'fulfilled') setResults(resultsRes.value.data);
+    if (studentsRes.status === 'fulfilled') setStudents(studentsRes.value);
+    if (resultsRes.status === 'fulfilled') setResults(resultsRes.value);
     if (classesRes.status === 'fulfilled') {
-      setInfo(classesRes.value.data.find((c) => c.classId === classId) || null);
+      setInfo(classesRes.value.find((c) => c.classId === classId) || null);
     }
 
     const firstRejected = [resultsRes, classesRes, studentsRes].find((r) => r.status === 'rejected');
@@ -52,8 +63,8 @@ export default function AdminClassDetail() {
   useEffect(() => { load(); }, [load]);
 
   const loadNonVoters = async () => {
-    const res = await client.get(`/Admin/classes/${classId}/non-voters`);
-    setNonVoters(res.data);
+    const data = await getClassNonVoters(classId);
+    setNonVoters(data);
     setShowNonVoters(true);
   };
 
@@ -89,8 +100,8 @@ export default function AdminClassDetail() {
 
   const advanceToVoting = () => runAction(async () => {
     try {
-      const res = await client.post(`/Admin/classes/${classId}/advance-to-voting`, null, { params: { minutes } });
-      setMessage(res.data.message);
+      const res = await advanceToVotingApi(classId, minutes);
+      setMessage(res.message);
       await load();
     } catch (err) {
       setMessage(getErrorMessage(err));
@@ -100,15 +111,15 @@ export default function AdminClassDetail() {
   // Pauses the timer only - no results are calculated here.
   const closeVoting = () => runAction(async () => {
     try {
-      const nonVotersRes = await client.get(`/Admin/classes/${classId}/non-voters`);
-      if (nonVotersRes.data.length > 0) {
+      const nonVotersData = await getClassNonVoters(classId);
+      if (nonVotersData.length > 0) {
         const proceed = window.confirm(
-          `${nonVotersRes.data.length} student(s) haven't voted yet. Pause voting anyway?`
+          `${nonVotersData.length} student(s) haven't voted yet. Pause voting anyway?`
         );
         if (!proceed) return;
       }
-      const res = await client.post(`/Admin/classes/${classId}/close-voting`);
-      setMessage(res.data.message);
+      const res = await closeVotingApi(classId);
+      setMessage(res.message);
       await load();
     } catch (err) {
       setMessage(getErrorMessage(err));
@@ -117,7 +128,7 @@ export default function AdminClassDetail() {
 
   const extendTimer = () => runAction(async () => {
     try {
-      await client.post(`/Admin/classes/${classId}/extend-timer`, { additionalMinutes: 10 });
+      await extendTimerApi(classId, 10);
       setMessage('Timer extended by 10 minutes.');
       await load();
     } catch (err) {
@@ -128,8 +139,8 @@ export default function AdminClassDetail() {
   // Only shown once a tie has actually been found (i.e. after an Announce attempt).
   const startRevote = () => runAction(async () => {
     try {
-      const res = await client.post(`/Admin/classes/${classId}/start-revote`, null, { params: { minutes: revoteMinutes } });
-      setMessage(res.data.message);
+      const res = await startRevoteApi(classId, revoteMinutes);
+      setMessage(res.message);
       await load();
     } catch (err) {
       setMessage(getErrorMessage(err));
@@ -138,8 +149,8 @@ export default function AdminClassDetail() {
 
   const announce = () => runAction(async () => {
     try {
-      const res = await client.post(`/Admin/classes/${classId}/announce`);
-      setMessage(res.data.message);
+      const res = await announceClass(classId);
+      setMessage(res.message);
       await load();
       setShowWinnersBadge(true);
     } catch (err) {
