@@ -6,22 +6,10 @@ import { useAuth } from '../context/AuthContext';
 import { DonutChart, HBars, StackedBar } from '../components/charts';
 import { PHASES, minutesLeft, pct, phaseColor, phaseLabel, useAdminData } from '../components/adminShared';
 import PageHeader from '../components/PageHeader';
+import StatCard from '../components/StatCard';
 import WelcomeCard from '../components/WelcomeCard';
 import { ConfirmDialog } from '../components/Modal';
 import { GraduationIcon, CheckCircleIcon, UserPlusIcon, SchoolIcon, ScaleIcon, ArrowRightIcon } from '../components/icons';
-
-function Kpi({ icon, label, value, hint, tone }) {
-  return (
-    <div className={`kpi ${tone || ''}`}>
-      <div className="kpi-icon">{icon}</div>
-      <div>
-        <div className="kpi-value">{value}</div>
-        <div className="kpi-label">{label}</div>
-        {hint && <div className="kpi-hint">{hint}</div>}
-      </div>
-    </div>
-  );
-}
 
 export default function AdminDashboard() {
   const { auth } = useAuth();
@@ -223,11 +211,11 @@ export default function AdminDashboard() {
       />
 
       <div className="kpi-grid">
-        <Kpi icon={<GraduationIcon />} label="Students" value={turnout?.totalStudents ?? 0} />
-        <Kpi icon={<CheckCircleIcon />} label="Voted" value={turnout?.totalVoted ?? 0} hint={`${turnout?.totalNotVoted ?? 0} remaining`} tone="good" />
-        <Kpi icon={<UserPlusIcon />} label="Candidates" value={analytics?.totalCandidates ?? 0} />
-        <Kpi icon={<SchoolIcon />} label={isSuperAdmin ? 'Classes announced' : 'Class announced'} value={`${announced} / ${merged.length}`} />
-        <Kpi icon={<ScaleIcon />} label="Tied committees" value={tiedTotal} tone={tiedTotal > 0 ? 'bad' : ''} />
+        <StatCard icon={<GraduationIcon />} label="Students" value={turnout?.totalStudents ?? 0} />
+        <StatCard icon={<CheckCircleIcon />} label="Voted" value={turnout?.totalVoted ?? 0} hint={`${turnout?.totalNotVoted ?? 0} remaining`} tone="good" />
+        <StatCard icon={<UserPlusIcon />} label="Candidates" value={analytics?.totalCandidates ?? 0} />
+        <StatCard icon={<SchoolIcon />} label={isSuperAdmin ? 'Classes announced' : 'Class announced'} value={`${announced} / ${merged.length}`} />
+        <StatCard icon={<ScaleIcon />} label="Tied committees" value={tiedTotal} tone={tiedTotal > 0 ? 'bad' : ''} />
       </div>
 
       <div className="admin-grid two">

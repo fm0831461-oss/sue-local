@@ -1,6 +1,7 @@
 import { HBars } from '../components/charts';
 import { useAdminData } from '../components/adminShared';
 import PageHeader from '../components/PageHeader';
+import StatCard from '../components/StatCard';
 import { ErrorState, LoadingState } from '../components/PageState';
 import { VoteIcon, UserPlusIcon, AlertTriangleIcon, CheckCircleIcon } from '../components/icons';
 
@@ -36,12 +37,14 @@ export default function AdminCommittees() {
       <PageHeader title="Committees" subtitle="Nomination coverage across all classes" onRefresh={reload} />
 
       <div className="kpi-grid">
-        <div className="kpi"><div className="kpi-icon"><VoteIcon /></div><div><div className="kpi-value">{committees.length}</div><div className="kpi-label">Committees</div></div></div>
-        <div className="kpi"><div className="kpi-icon"><UserPlusIcon /></div><div><div className="kpi-value">{analytics.totalCandidates}</div><div className="kpi-label">Total candidates</div></div></div>
-        <div className={`kpi ${emptySlots > 0 ? 'bad' : 'good'}`}>
-          <div className="kpi-icon">{emptySlots > 0 ? <AlertTriangleIcon /> : <CheckCircleIcon />}</div>
-          <div><div className="kpi-value">{emptySlots}</div><div className="kpi-label">Class/committee slots with no candidate</div></div>
-        </div>
+        <StatCard icon={<VoteIcon />} label="Committees" value={committees.length} />
+        <StatCard icon={<UserPlusIcon />} label="Total candidates" value={analytics.totalCandidates} />
+        <StatCard
+          icon={emptySlots > 0 ? <AlertTriangleIcon /> : <CheckCircleIcon />}
+          label="Class/committee slots with no candidate"
+          value={emptySlots}
+          tone={emptySlots > 0 ? 'bad' : 'good'}
+        />
       </div>
 
       <section className="panel">
