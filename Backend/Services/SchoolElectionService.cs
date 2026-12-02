@@ -193,8 +193,8 @@ public class SchoolElectionService : ISchoolElectionService
     private static bool IsVotingStage(string s) => s == SecretaryVoting || s == AssistantVoting || s == CommitteesVoting;
     private static bool IsNominationStage(string s) => s == SecretaryNomination || s == AssistantNomination || s == CommitteesNomination;
 
-    private static string WordFor(string? gender) => gender == "Male" ? "boys" : "girls";
-    private static string Opposite(string gender) => gender == "Male" ? "Female" : "Male";
+    private static string WordFor(string? gender) => ElectionGender.PluralWord(gender);
+    private static string Opposite(string gender) => ElectionGender.Opposite(gender);
 
     private static string? PositionOf(string stage) => stage switch
     {
@@ -285,50 +285,34 @@ public class SchoolElectionService : ISchoolElectionService
         var phase = ctx.Phases.FirstOrDefault(p => p.CommitteeId == committeeId && p.RoundNo == round);
         if (phase == null) return new Dictionary<long, int>();
 
-        var rows = await _context.Votes.AsNoTracking()
-            .Where(v => v.PhaseId == phase.Id && v.CandidateId != null)
-            .GroupBy(v => v.CandidateId!.Value)
-            .Select(g => new { Id = g.Key, Count = g.Count() })
-            .ToListAsync();
+        var rows = await ElectionVoteHelpers.TallyPhaseVotesAsync(_context, phase.Id);
 
         var byRow = ctx.Cands.Where(c => c.CommitteeId == committeeId && c.Entity.Id != 0)
             .ToDictionary(c => c.Entity.Id, c => c.AccountId);
 
         var result = new Dictionary<long, int>();
         foreach (var r in rows)
-            if (byRow.TryGetValue(r.Id, out var acc)) result[acc] = r.Count;
+            if (byRow.TryGetValue(r.Key, out var acc)) result[acc] = r.Value;
         return result;
     }
 
-    private async Task<bool> HasVotedAsync(Ctx ctx, long studentId, string stage, int round)
+    private static List<long> StagePhaseIds(Ctx ctx, string stage, int round)
     {
         var committeeIds = stage.StartsWith("Secretary") ? new List<long> { ctx.Lk.Secretary.Id }
             : stage.StartsWith("Assistant") ? new List<long> { ctx.Lk.Assistant.Id }
             : ctx.Lk.Others.Select(o => o.Id).ToList();
 
-        var phaseIds = ctx.Phases.Where(p => p.CommitteeId != null && committeeIds.Contains(p.CommitteeId.Value) && p.RoundNo == round)
-            .Select(p => p.Id).ToList();
-        if (phaseIds.Count == 0) return false;
-
-        return await _context.Votes.AsNoTracking()
-            .AnyAsync(v => v.VoterId == studentId && v.PhaseId != null && phaseIds.Contains(v.PhaseId.Value));
+        return ctx.Phases
+            .Where(p => p.CommitteeId != null && committeeIds.Contains(p.CommitteeId.Value) && p.RoundNo == round)
+            .Select(p => p.Id)
+            .ToList();
     }
 
-    private async Task<HashSet<long>> VotedIdsAsync(Ctx ctx, string stage, int round)
-    {
-        var committeeIds = stage.StartsWith("Secretary") ? new List<long> { ctx.Lk.Secretary.Id }
-            : stage.StartsWith("Assistant") ? new List<long> { ctx.Lk.Assistant.Id }
-            : ctx.Lk.Others.Select(o => o.Id).ToList();
+    private Task<bool> HasVotedAsync(Ctx ctx, long studentId, string stage, int round)
+        => ElectionVoteHelpers.HasVoterSubmittedAsync(_context, studentId, StagePhaseIds(ctx, stage, round));
 
-        var phaseIds = ctx.Phases.Where(p => p.CommitteeId != null && committeeIds.Contains(p.CommitteeId.Value) && p.RoundNo == round)
-            .Select(p => p.Id).ToList();
-        if (phaseIds.Count == 0) return new HashSet<long>();
-
-        var ids = await _context.Votes.AsNoTracking()
-            .Where(v => v.VoterId != null && v.PhaseId != null && phaseIds.Contains(v.PhaseId.Value))
-            .Select(v => v.VoterId!.Value).Distinct().ToListAsync();
-        return ids.ToHashSet();
-    }
+    private Task<HashSet<long>> VotedIdsAsync(Ctx ctx, string stage, int round)
+        => ElectionVoteHelpers.GetVoterIdsAsync(_context, StagePhaseIds(ctx, stage, round));
 
     private static SchoolWinnerDto? WinnerDto(Ctx ctx, long committeeId, string position, bool onlyAnnounced)
     {
@@ -976,8 +960,7 @@ public class SchoolElectionService : ISchoolElectionService
             if (tally.Count == 0)
                 return (false, "Nobody has voted yet, so there is nothing to close. Press \"+10 min\" to give the class winners more time to vote.");
 
-            var max = tally.Values.Max();
-            var top = tally.Where(t => t.Value == max).Select(t => t.Key).ToList();
+            var top = ElectionVoteHelpers.TopCandidates(tally);
 
             if (top.Count == 1)
             {
@@ -1005,8 +988,7 @@ public class SchoolElectionService : ISchoolElectionService
             var tally = await TallyAsync(ctx, b.committee.Id, round);
             if (tally.Count == 0) { noVotes.Add(b.committee.StatusName ?? "?"); continue; }
 
-            var max = tally.Values.Max();
-            var top = tally.Where(t => t.Value == max).Select(t => t.Key).ToList();
+            var top = ElectionVoteHelpers.TopCandidates(tally);
             if (top.Count == 1) winners.Add((b.committee, top[0]));
             else tied.Add(b.committee.StatusName ?? "?");
         }

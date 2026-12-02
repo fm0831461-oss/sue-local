@@ -250,22 +250,12 @@ public class ClassElectionService : IClassElectionService
         }).ToList();
     }
 
-    private async Task<Dictionary<long, int>> TallyAsync(long phaseId)
-    {
-        var rows = await _context.Votes.AsNoTracking()
-            .Where(v => v.PhaseId == phaseId && v.CandidateId != null)
-            .GroupBy(v => v.CandidateId!.Value)
-            .Select(g => new { Id = g.Key, Count = g.Count() })
-            .ToListAsync();
-        return rows.ToDictionary(r => r.Id, r => r.Count);
-    }
-
     // The newest round that actually has votes.
     private async Task<Dictionary<long, int>> AuthoritativeTallyAsync(ClassState st, long committeeId)
     {
         foreach (var p in st.All.Where(p => p.CommitteeId == committeeId).OrderByDescending(p => p.RoundNo))
         {
-            var t = await TallyAsync(p.Id);
+            var t = await ElectionVoteHelpers.TallyPhaseVotesAsync(_context, p.Id);
             if (t.Count > 0) return t;
         }
         return new Dictionary<long, int>();
@@ -279,21 +269,12 @@ public class ClassElectionService : IClassElectionService
         var phases = st.All.Where(p => p.CommitteeId == committeeId).OrderBy(p => p.RoundNo).ToList();
         for (var i = 0; i < phases.Count - 1; i++)
         {
-            var t = await TallyAsync(phases[i].Id);
-            var withVotes = ids.Where(id => t.ContainsKey(id)).ToList();
-            if (withVotes.Count == 0) break;
-            var max = withVotes.Max(id => t[id]);
-            ids = withVotes.Where(id => t[id] == max).ToList();
+            var t = await ElectionVoteHelpers.TallyPhaseVotesAsync(_context, phases[i].Id);
+            var top = ElectionVoteHelpers.TopCandidates(t, ids);
+            if (top.Count == 0) break;
+            ids = top;
         }
         return ids;
-    }
-
-    private static List<long> TopOf(Dictionary<long, int> tally, IEnumerable<long> among)
-    {
-        var rows = among.Where(tally.ContainsKey).ToList();
-        if (rows.Count == 0) return new List<long>();
-        var max = rows.Max(id => tally[id]);
-        return rows.Where(id => tally[id] == max).ToList();
     }
 
     // Phases whose votes count as "this round's turnout".
@@ -310,16 +291,8 @@ public class ClassElectionService : IClassElectionService
             .ToListAsync();
     }
 
-    private async Task<HashSet<long>> VotersAsync(List<long> phaseIds)
-    {
-        if (phaseIds.Count == 0) return new HashSet<long>();
-        var ids = await _context.Votes.AsNoTracking()
-            .Where(v => v.PhaseId != null && phaseIds.Contains(v.PhaseId.Value) && v.VoterId != null)
-            .Select(v => v.VoterId!.Value)
-            .Distinct()
-            .ToListAsync();
-        return ids.ToHashSet();
-    }
+    private Task<HashSet<long>> VotersAsync(List<long> phaseIds)
+        => ElectionVoteHelpers.GetVoterIdsAsync(_context, phaseIds);
 
     private async Task<bool> HasCandidacyAsync(long studentId, long electionId)
     {
@@ -350,9 +323,9 @@ public class ClassElectionService : IClassElectionService
         };
     }
 
-    private static string Opposite(string g) => g == "Male" ? "Female" : "Male";
-    private static string Word(string g) => g == "Male" ? "boys" : "girls";
-    private static string ArticleWord(string g) => g == "Male" ? "a boy" : "a girl";
+    private static string Opposite(string g) => ElectionGender.Opposite(g);
+    private static string Word(string g) => ElectionGender.PluralWord(g);
+    private static string ArticleWord(string g) => ElectionGender.SingularWithArticle(g);
 
     // ============================================================ student: nomination
 
@@ -569,9 +542,7 @@ public class ClassElectionService : IClassElectionService
     private async Task<bool> HasSubmittedAsync(ClassState st, long studentId)
     {
         var phaseIds = await VotePhaseIdsAsync(st);
-        if (phaseIds.Count == 0) return false;
-        return await _context.Votes.AsNoTracking()
-            .AnyAsync(v => v.VoterId == studentId && v.PhaseId != null && phaseIds.Contains(v.PhaseId.Value));
+        return await ElectionVoteHelpers.HasVoterSubmittedAsync(_context, studentId, phaseIds);
     }
 
     public async Task<bool> HasSubmittedAsync(long studentId, long classId, long electionId)
@@ -906,7 +877,7 @@ public class ClassElectionService : IClassElectionService
             if (inCommittee.Count < 2 || inCommittee.Any(c => c.IsWinner)) continue;
 
             var tally = await AuthoritativeTallyAsync(st, committeeId);
-            var top = TopOf(tally, inCommittee.Select(c => c.Id));
+            var top = ElectionVoteHelpers.TopCandidates(tally, inCommittee.Select(c => c.Id));
             if (top.Count < 2) continue;
 
             var latest = st.Current[committeeId];
@@ -968,7 +939,7 @@ public class ClassElectionService : IClassElectionService
 
             var tally = await AuthoritativeTallyAsync(st, committee.Id);
             var hasWinner = inCommittee.Any(c => c.IsWinner);
-            var isTie = !hasWinner && inCommittee.Count > 1 && TopOf(tally, inCommittee.Select(c => c.Id)).Count > 1;
+            var isTie = !hasWinner && inCommittee.Count > 1 && ElectionVoteHelpers.TopCandidates(tally, inCommittee.Select(c => c.Id)).Count > 1;
 
             response.Add(new CommitteeResultDto
             {
@@ -1026,7 +997,7 @@ public class ClassElectionService : IClassElectionService
             }
 
             var tally = await AuthoritativeTallyAsync(st, committeeId);
-            var top = TopOf(tally, inCommittee.Select(c => c.Id));
+            var top = ElectionVoteHelpers.TopCandidates(tally, inCommittee.Select(c => c.Id));
             if (top.Count == 0) { unresolved.Add(st.Lk.CommitteeName(committeeId)); continue; }
 
             if (top.Count > 1)
