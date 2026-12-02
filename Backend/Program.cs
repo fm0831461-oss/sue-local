@@ -186,3 +186,5 @@ app.MapControllers();
 app.MapHub<VotingHub>("/hubs/voting");
 
 app.Run();
+
+public partial class Program { }
