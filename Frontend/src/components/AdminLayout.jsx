@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Navigate, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { MenuIcon, LockIcon } from './icons';
+import { MenuIcon } from './icons';
 import {
   ChevronsLeftIcon,
   ChevronsRightIcon,
@@ -112,7 +112,7 @@ export default function AdminLayout() {
 
         <div className="admin-scope">
           {isSuper ? (
-            <div className="admin-scope-line"><LockIcon className="ico" /> Read-only access to everything</div>
+            <div className="admin-scope-line"><SchoolIcon className="ico" /> School round &amp; election admin</div>
           ) : (
             <>
               <div className="admin-scope-label">You manage</div>
