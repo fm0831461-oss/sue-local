@@ -70,6 +70,7 @@ builder.Services.AddCors(options =>
 builder.Services.AddOptions<JwtOptions>()
     .BindConfiguration(JwtOptions.SectionName)
     .Validate(o => JwtOptions.IsValidKey(o.Key), JwtOptions.InvalidKeyMessage)
+    .Validate(JwtOptions.HasIssuerAndAudience, JwtOptions.MissingIssuerOrAudienceMessage)
     .ValidateOnStart();
 
 builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)

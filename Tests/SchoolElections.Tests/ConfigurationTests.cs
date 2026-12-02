@@ -66,4 +66,25 @@ public class ConfigurationTests
 
         Assert.Contains(messages, m => m.Contains("Jwt:Key is missing or shorter than 32 bytes"));
     }
+
+    [Theory]
+    [InlineData("Jwt:Issuer", "")]
+    [InlineData("Jwt:Issuer", "   ")]
+    [InlineData("Jwt:Audience", "")]
+    [InlineData("Jwt:Audience", "   ")]
+    public void Startup_WithAnEmptyJwtIssuerOrAudience_FailsFastWithAClearMessage(string setting, string value)
+    {
+        using var factory = new TestWebAppFactory("Production", new Dictionary<string, string?>
+        {
+            ["Jwt:Key"] = "a-valid-test-only-signing-key-of-at-least-32-bytes",
+            [setting] = value
+        });
+
+        var ex = Assert.ThrowsAny<Exception>(() => factory.CreateClient());
+        var messages = new List<string>();
+        for (Exception? e = ex; e != null; e = e.InnerException) messages.Add(e.Message);
+        if (ex is AggregateException agg) messages.AddRange(agg.Flatten().InnerExceptions.Select(e => e.Message));
+
+        Assert.Contains(messages, m => m.Contains("Jwt:Issuer and Jwt:Audience must both be set"));
+    }
 }
