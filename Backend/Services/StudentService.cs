@@ -35,8 +35,6 @@ public interface IStudentService
     Task<List<StudentInfo>> EligibleStudentsOfClassAsync(long classId);
     Task<Dictionary<long, List<StudentInfo>>> EligibleStudentsByClassAsync(IEnumerable<long> classIds);
     Task<StudentInfo?> FindStudentAsync(long studentId);
-    Task<(bool success, string message)> BlockAsync(long classId, long studentId, long adminId);
-    Task<(bool success, string message)> UnblockAsync(long classId, long studentId, long adminId);
     Task<List<TblClass>> ElectionClassesAsync();
     Task<List<TeacherInfo>> TeachersAsync();
     IQueryable<long> StudentAccountIdsQuery(long studentRoleId);
@@ -190,52 +188,6 @@ public class StudentService : IStudentService
 
     public async Task<bool> IsBlockedAsync(long studentId)
         => (await AbsentTodayIdsAsync()).Contains(studentId);
-
-    public async Task<(bool success, string message)> BlockAsync(long classId, long studentId, long adminId)
-    {
-        var student = await FindStudentAsync(studentId);
-        if (student == null || student.ClassId != classId)
-            return (false, "Student not found in this class.");
-
-        if (await IsBlockedAsync(studentId))
-            return (false, "This student is already marked absent today.");
-
-        _context.AbsenceRecords.Add(new AbsenceRecord
-        {
-            StudentId = studentId,
-            ClassId = classId,
-            DateOfAbsence = _opt.Today(),
-            LecturerId = adminId,
-            SessionId = _opt.Absence.SessionId,
-            AbsenceTypeId = _opt.Absence.AbsenceTypeId
-        });
-        await _context.SaveChangesAsync();
-        _absent = null;
-        return (true, "Student marked absent, so they cannot take part today.");
-    }
-
-    public async Task<(bool success, string message)> UnblockAsync(long classId, long studentId, long adminId)
-    {
-        var today = _opt.Today();
-        // Only remove the records this app wrote (same session + absence type), never real attendance data.
-        var rows = await _context.AbsenceRecords
-            .Where(a => a.StudentId == studentId && a.DateOfAbsence == today
-                        && a.SessionId == _opt.Absence.SessionId
-                        && a.AbsenceTypeId == _opt.Absence.AbsenceTypeId)
-            .ToListAsync();
-
-        if (rows.Count == 0)
-        {
-            return (false, await IsBlockedAsync(studentId)
-                ? "This absence was recorded by the attendance system, so it can only be removed there."
-                : "This student is not marked absent.");
-        }
-
-        _context.AbsenceRecords.RemoveRange(rows);
-        await _context.SaveChangesAsync();
-        _absent = null;
-        return (true, "Student is no longer marked absent.");
-    }
 
     // ------------------------------------------------------------------ role queries
 

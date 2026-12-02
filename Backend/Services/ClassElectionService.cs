@@ -35,8 +35,6 @@ public interface IClassElectionService
     Task<(bool success, string message)> AnnounceAsync(long classId, long electionId);
     Task<TurnoutSummaryDto> GetTurnoutAsync(long electionId);
     Task<List<ClassStudentRowDto>> GetClassStudentsAsync(long classId, long electionId);
-    Task<(bool success, string message)> BlockStudentAsync(long classId, long studentId, long adminId, long electionId);
-    Task<(bool success, string message)> UnblockStudentAsync(long classId, long studentId, long adminId, long electionId);
 
     // background timer
     Task<List<(long classId, DateTime deadline)>> GetVotingDeadlinesAsync(long electionId);
@@ -1070,36 +1068,6 @@ public class ClassElectionService : IClassElectionService
         if (eligible == 0) message += " Nobody of that gender is left to nominate, so check the students' national ids.";
         return message;
     }
-
-    // ============================================================ admin: block = absence record
-
-    public async Task<(bool success, string message)> BlockStudentAsync(long classId, long studentId, long adminId, long electionId)
-    {
-        var st = await LoadStateAsync(electionId, classId);
-        var cands = await CandidatesAsync(st);
-        var candidacy = cands.FirstOrDefault(c => c.AccountId == studentId);
-
-        if (candidacy != null)
-        {
-            var hasVotes = await _context.Votes.AnyAsync(v => v.CandidateId == candidacy.Id);
-            if (st.PhaseName != "Nomination" || hasVotes || candidacy.IsWinner)
-                return (false, "This student is a candidate and voting for the class has already started, so marking them absent would change the results.");
-        }
-
-        var (ok, message) = await _students.BlockAsync(classId, studentId, adminId);
-        if (!ok) return (false, message);
-
-        if (candidacy != null)
-        {
-            _context.Candidates.Remove(candidacy.Entity);
-            await _context.SaveChangesAsync();
-            return (true, "Student marked absent and their nomination was cancelled.");
-        }
-        return (true, message);
-    }
-
-    public Task<(bool success, string message)> UnblockStudentAsync(long classId, long studentId, long adminId, long electionId)
-        => _students.UnblockAsync(classId, studentId, adminId);
 
     // ============================================================ background timer
 
