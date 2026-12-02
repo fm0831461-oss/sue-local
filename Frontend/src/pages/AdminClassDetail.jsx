@@ -18,6 +18,7 @@ import StageStepper from '../components/StageStepper';
 import { ConfirmDialog } from '../components/Modal';
 import useAutoRefresh from '../hooks/useAutoRefresh';
 import { minutesLeft, phaseColor, phaseLabel } from '../components/adminShared';
+import { MAX_TIMER_MINUTES, MIN_TIMER_MINUTES, validateTimerMinutes } from '../utils/validation';
 import { LockIcon, UsersIcon, TrophyIcon, CheckCircleIcon } from '../components/icons';
 
 export default function AdminClassDetail() {
@@ -101,6 +102,11 @@ export default function AdminClassDetail() {
   };
 
   const advanceToVoting = () => runAction(async () => {
+    const minutesError = validateTimerMinutes(minutes);
+    if (minutesError) {
+      setMessage(minutesError);
+      return;
+    }
     try {
       const res = await advanceToVotingApi(classId, minutes);
       setMessage(res.message);
@@ -148,6 +154,11 @@ export default function AdminClassDetail() {
 
   // Only shown once a tie has actually been found (i.e. after an Announce attempt).
   const startRevote = () => runAction(async () => {
+    const minutesError = validateTimerMinutes(revoteMinutes);
+    if (minutesError) {
+      setMessage(minutesError);
+      return;
+    }
     try {
       const res = await startRevoteApi(classId, revoteMinutes);
       setMessage(res.message);
@@ -227,8 +238,8 @@ export default function AdminClassDetail() {
               Voting minutes:
               <input
                 type="number"
-                min={1}
-                max={1440}
+                min={MIN_TIMER_MINUTES}
+                max={MAX_TIMER_MINUTES}
                 value={minutes}
                 disabled={busy || !canOpenVoting}
                 onChange={(e) => setMinutes(Number(e.target.value))}
@@ -278,8 +289,8 @@ export default function AdminClassDetail() {
               Revote minutes:
               <input
                 type="number"
-                min={1}
-                max={1440}
+                min={MIN_TIMER_MINUTES}
+                max={MAX_TIMER_MINUTES}
                 value={revoteMinutes}
                 disabled={busy || !canStartRevote}
                 onChange={(e) => setRevoteMinutes(Number(e.target.value))}

@@ -7,6 +7,7 @@ import PageHeader from '../components/PageHeader';
 import { ErrorState, LoadingState } from '../components/PageState';
 import { ConfirmDialog } from '../components/Modal';
 import { minutesLeft } from '../components/adminShared';
+import { MAX_TIMER_MINUTES, MIN_TIMER_MINUTES, validateTimerMinutes } from '../utils/validation';
 import { LockIcon, CheckIcon, SchoolIcon, TrophyIcon } from '../components/icons';
 
 const STEPS = [
@@ -57,7 +58,14 @@ const genderLabel = (g) => g || 'not recorded';
 function MinutesInput({ label, value, onChange }) {
   return (
     <label>{label}
-      <input type="number" value={value} onChange={(e) => onChange(Number(e.target.value))} style={{ width: 60 }} />
+      <input
+        type="number"
+        min={MIN_TIMER_MINUTES}
+        max={MAX_TIMER_MINUTES}
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+        style={{ width: 60 }}
+      />
     </label>
   );
 }
@@ -73,6 +81,13 @@ export default function AdminSchoolRound() {
   const [confirmClose, setConfirmClose] = useState(false);
 
   const act = async (path, params) => {
+    if (params && params.minutes !== undefined) {
+      const minutesError = validateTimerMinutes(params.minutes);
+      if (minutesError) {
+        setMessage(minutesError);
+        return;
+      }
+    }
     try {
       const res = await runSchoolRoundAdminAction(path, params);
       setMessage(res.message);

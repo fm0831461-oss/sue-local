@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { getErrorMessage } from '../api/client';
+import { validateLoginCredentials } from '../utils/validation';
 import { ArrowRightIcon, LockIcon, MailIcon } from '../components/icons';
 
 export default function LoginPage() {
@@ -18,6 +19,11 @@ export default function LoginPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    const validationError = validateLoginCredentials(email, password);
+    if (validationError) {
+      setError(validationError);
+      return;
+    }
     setError('');
     setLoading(true);
 
@@ -33,8 +39,8 @@ export default function LoginPage() {
         navigate('/nominate');
       }
     } catch (err) {
-      if (err.response?.status === 403) {
-        setError(getErrorMessage(err)); 
+      if (err.response?.status === 403 || err.response?.status === 429) {
+        setError(getErrorMessage(err));
       } else if (!err.response) {
         setError('Could not reach the server. Please try again.');
       } else {
