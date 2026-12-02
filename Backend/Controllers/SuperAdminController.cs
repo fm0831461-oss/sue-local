@@ -70,24 +70,28 @@ public class SuperAdminController : ControllerBase
         var studentRows = await (
             from a in _context.Accounts.AsNoTracking()
             join se in _context.StudentExtensions.AsNoTracking() on a.Id equals se.AccountId
-            where studentIds.Contains(a.Id) && !excluded.Contains(se.ClassId)
-            select new { a.Id, a.IsActive }
+            where studentIds.Contains(a.Id) && se.ClassId != null && !excluded.Contains(se.ClassId)
+            select new { a.Id, a.IsActive, ClassId = se.ClassId!.Value }
         ).ToListAsync();
 
         var totalStudents = studentRows.Count;
         var activeStudents = studentRows.Count(r => r.IsActive == true && !absent.Contains(r.Id));
+        var countsByClass = studentRows
+            .GroupBy(r => r.ClassId)
+            .ToDictionary(g => g.Key, g => g.Count());
 
-        var byClass = await (
-            from c in _context.TblClasses.AsNoTracking()
-            where c.StatusId == 1 && (c.ClassName == null || !_opt.ExcludedClasses.Contains(c.ClassName))
-            join se in _context.StudentExtensions.AsNoTracking() on c.Id equals se.ClassId into studentGroup
-            select new SuperAdminClassCountDto
-            {
-                ClassId = c.Id,
-                ClassName = c.ClassName ?? string.Empty,
-                StudentCount = studentGroup.Count()
-            }
-        ).OrderBy(x => x.ClassId).ToListAsync();
+        var activeClasses = await _context.TblClasses.AsNoTracking()
+            .Where(c => c.StatusId == 1 && (c.ClassName == null || !_opt.ExcludedClasses.Contains(c.ClassName)))
+            .OrderBy(c => c.Id)
+            .Select(c => new { c.Id, ClassName = c.ClassName ?? string.Empty })
+            .ToListAsync();
+
+        var byClass = activeClasses.Select(c => new SuperAdminClassCountDto
+        {
+            ClassId = c.Id,
+            ClassName = c.ClassName,
+            StudentCount = countsByClass.GetValueOrDefault(c.Id, 0)
+        }).ToList();
 
         return Ok(new SuperAdminOverviewDto
         {
