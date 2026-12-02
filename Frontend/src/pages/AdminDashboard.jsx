@@ -63,8 +63,9 @@ export default function AdminDashboard() {
 
   const merged = useMemo(() => {
     if (!analytics) return [];
+    const byClass = new Map(analytics.classes.map((x) => [x.classId, x]));
     return classes.map((c) => {
-      const a = analytics.classes.find((x) => x.classId === c.classId);
+      const a = byClass.get(c.classId);
       return {
         ...c,
         candidateCount: a?.candidateCount ?? 0,

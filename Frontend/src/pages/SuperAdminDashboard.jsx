@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { getSuperAdminAdmins, getSuperAdminOverview, getSuperAdminStudents } from '../api/superAdmin';
 import useAsyncData from '../hooks/useAsyncData';
 import RefreshButton from '../components/RefreshButton';
@@ -37,9 +37,6 @@ export default function SuperAdminDashboard() {
   const [statusFilter, setStatusFilter] = useState('all');
   const [page, setPage] = useState(1);
 
-  // Reset paging whenever the view changes
-  useEffect(() => { setPage(1); }, [tab, search, classFilter, statusFilter]);
-
   const rows = useMemo(() => {
     const source = tab === 'students' ? students : admins;
     const q = search.trim().toLowerCase();
@@ -53,7 +50,8 @@ export default function SuperAdminDashboard() {
   }, [tab, students, admins, search, classFilter, statusFilter]);
 
   const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
-  const pageRows = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const currentPage = Math.min(page, totalPages);
+  const pageRows = rows.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
   if (loading) return <LoadingState />;
   if (error && !overview) return <ErrorState message={error} onRefresh={load} />;
@@ -92,10 +90,10 @@ export default function SuperAdminDashboard() {
       )}
 
       <div className="sa-tabs">
-        <button className={tab === 'students' ? 'sa-tab active' : 'sa-tab'} onClick={() => setTab('students')}>
+        <button className={tab === 'students' ? 'sa-tab active' : 'sa-tab'} onClick={() => { setTab('students'); setPage(1); }}>
           Students ({students.length})
         </button>
-        <button className={tab === 'admins' ? 'sa-tab active' : 'sa-tab'} onClick={() => setTab('admins')}>
+        <button className={tab === 'admins' ? 'sa-tab active' : 'sa-tab'} onClick={() => { setTab('admins'); setPage(1); }}>
           Teachers ({admins.length})
         </button>
       </div>
@@ -105,17 +103,17 @@ export default function SuperAdminDashboard() {
           className="sa-input"
           placeholder="Search by name or username..."
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(e) => { setSearch(e.target.value); setPage(1); }}
         />
         {tab === 'students' && (
-          <select className="sa-input" value={classFilter} onChange={(e) => setClassFilter(e.target.value)}>
+          <select className="sa-input" value={classFilter} onChange={(e) => { setClassFilter(e.target.value); setPage(1); }}>
             <option value="all">All classes</option>
             {overview?.studentsByClass?.map((c) => (
               <option key={c.classId} value={String(c.classId)}>{c.className}</option>
             ))}
           </select>
         )}
-        <select className="sa-input" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+        <select className="sa-input" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}>
           <option value="all">All statuses</option>
           <option value="active">Active</option>
           <option value="inactive">Inactive</option>
@@ -140,7 +138,7 @@ export default function SuperAdminDashboard() {
               )}
               {pageRows.map((u, i) => (
                 <tr key={u.userId}>
-                  <td className="sa-num">{(page - 1) * PAGE_SIZE + i + 1}</td>
+                  <td className="sa-num">{(currentPage - 1) * PAGE_SIZE + i + 1}</td>
                   <td className="sa-name">{u.fullName}</td>
                   <td>{u.username}</td>
                   {tab === 'students' && <td>{u.className || '—'}</td>}
@@ -158,9 +156,9 @@ export default function SuperAdminDashboard() {
         <div className="sa-pager">
           <span>{rows.length} result{rows.length === 1 ? '' : 's'}</span>
           <div>
-            <button disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>‹ Prev</button>
-            <span className="sa-page-num">{page} / {totalPages}</span>
-            <button disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>Next ›</button>
+            <button disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>‹ Prev</button>
+            <span className="sa-page-num">{currentPage} / {totalPages}</span>
+            <button disabled={currentPage >= totalPages} onClick={() => setPage(currentPage + 1)}>Next ›</button>
           </div>
         </div>
       </div>

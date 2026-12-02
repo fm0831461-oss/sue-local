@@ -1,4 +1,4 @@
-import { createContext, useContext, useState } from 'react';
+import { createContext, useCallback, useContext, useMemo, useState } from 'react';
 import { clearAuthStorage } from '../api/client';
 import { loginRequest } from '../api/auth';
 
@@ -23,7 +23,7 @@ export function AuthProvider({ children }) {
     };
   });
 
-  const login = async (email, password) => {
+  const login = useCallback(async (email, password) => {
     const { token, role, classId, className, fullName } = await loginRequest(email, password);
 
     localStorage.setItem('token', token);
@@ -56,14 +56,17 @@ export function AuthProvider({ children }) {
     });
 
     return role;
-  };
-  const logout = () => {
+  }, []);
+
+  const logout = useCallback(() => {
     clearAuthStorage();
     setAuth(null);
-  };
+  }, []);
+
+  const value = useMemo(() => ({ auth, login, logout }), [auth, login, logout]);
 
   return (
-    <AuthContext.Provider value={{ auth, login, logout }}>
+    <AuthContext.Provider value={value}>
       {children}
     </AuthContext.Provider>
   );

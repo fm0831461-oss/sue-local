@@ -13,10 +13,11 @@ export default function AdminClasses() {
 
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
+    const byClass = new Map((analytics?.classes || []).map((x) => [x.classId, x]));
     return classes
       .filter((c) => (phase === 'all' || c.phase === phase) && (!q || c.className.toLowerCase().includes(q)))
       .map((c) => {
-        const a = analytics?.classes.find((x) => x.classId === c.classId);
+        const a = byClass.get(c.classId);
         return { ...c, committeesFilled: a?.committeesFilled ?? 0, tied: a?.tiedCommittees ?? 0 };
       });
   }, [classes, analytics, search, phase]);

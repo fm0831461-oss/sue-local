@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { HBars } from '../components/charts';
 import { useAdminData } from '../components/adminShared';
 import PageHeader from '../components/PageHeader';
@@ -14,13 +15,18 @@ function cellClass(count) {
 export default function AdminCommittees() {
   const { analytics, loading, error, reload } = useAdminData();
 
+  const matrixMap = useMemo(() => {
+    const map = new Map();
+    analytics?.matrix?.forEach((m) => map.set(`${m.classId}-${m.committeeId}`, m.count));
+    return map;
+  }, [analytics]);
+
   if (loading) return <LoadingState message="Loading committees..." pageClass="admin-page" />;
   if (error && !analytics) return <ErrorState message={error} onRefresh={reload} pageClass="admin-page" />;
   if (!analytics) return null;
 
   const { committees, classes, matrix } = analytics;
-  const cellCount = (classId, committeeId) =>
-    matrix.find((m) => m.classId === classId && m.committeeId === committeeId)?.count ?? 0;
+  const cellCount = (classId, committeeId) => matrixMap.get(`${classId}-${committeeId}`) ?? 0;
 
   const maxTotal = Math.max(1, ...committees.map((c) => c.totalCandidates));
   const bars = committees.map((c) => ({
