@@ -51,7 +51,6 @@ export default function VotingPage() {
 
       setBallot(ballotRes.data);
       loadedKeyRef.current = `${rt}|${rn}`;
-    //  console.log('BALLOT DATA:', ballotRes.data);
 
       setSubmitted(submittedRes.data.submitted);
 
@@ -73,7 +72,6 @@ export default function VotingPage() {
       setStage(res.data.stage);
       setStageLabel(res.data.stageLabel);
       setStageNumber(res.data.stageNumber);
-      // console.log('STATUS DATA:', res.data);
       setVotingDeadline(res.data.votingDeadline);
       setRoundType(res.data.roundType);
       setRoundNumber(res.data.roundNumber);
@@ -104,32 +102,7 @@ export default function VotingPage() {
   useAutoRefresh(() => loadStatus(true), 5000);
 
   // Countdown based on the absolute backend deadline.
-  // useEffect(() => {
-  //   if (!votingDeadline || phase !== 'Voting') {
-  //     setTimeLeft(null);
-  //     return;
-  //   }
-
-  //   // const updateCountdown = () => {
-  //   //   const remaining = Math.max(0, new Date(votingDeadline).getTime() - Date.now());
-  //   //   setTimeLeft(remaining);
-  //   //   if (remaining <= 0) {
-  //   //     setPhase('Closed');
-  //   //     setBallot([]);
-  //   //     setWarning('Voting time has ended.');
-  //   //   }
-  //   // };
-    
-
-  //   updateCountdown();
-  //   const timer = setInterval(updateCountdown, 1000);
-  //   return () => clearInterval(timer);
-  // }, [votingDeadline, phase]);
-
-
-
-
-useEffect(() => {
+  useEffect(() => {
   if (!votingDeadline || phase !== 'Voting') {
     setTimeLeft(null);
     return;

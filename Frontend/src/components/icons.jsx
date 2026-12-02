@@ -27,7 +27,6 @@ export const MailIcon = make(<><rect x="2" y="4" width="20" height="16" rx="2" /
 export const LockIcon = make(<><rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></>);
 export const ArrowRightIcon = make(<><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></>);
 export const MenuIcon = make(<><path d="M4 12h16" /><path d="M4 6h16" /><path d="M4 18h16" /></>);
-export const XIcon = make(<><path d="M18 6 6 18" /><path d="m6 6 12 12" /></>);
 export const RefreshIcon = make(<><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" /></>);
 export const CheckIcon = make(<><path d="M20 6 9 17l-5-5" /></>);
 export const CheckCircleIcon = make(<><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" /><path d="m9 11 3 3L22 4" /></>);

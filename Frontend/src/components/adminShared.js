@@ -14,7 +14,7 @@ export const phaseColor = (key) => PHASES.find((p) => p.key === key)?.color || '
 export const pct = (a, b) => (b > 0 ? Math.round((a / b) * 100) : 0);
 
 // The API sends UTC datetimes; make sure the browser reads them as UTC.
-export function parseUtc(value) {
+function parseUtc(value) {
   if (!value) return null;
   const s = String(value);
   return new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(s) ? s : `${s}Z`);
