@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { getSuperAdminAdmins, getSuperAdminOverview, getSuperAdminStudents } from '../api/superAdmin';
 import useAsyncData from '../hooks/useAsyncData';
 import RefreshButton from '../components/RefreshButton';
-import { ErrorState, LoadingState } from '../components/PageState';
+import { EmptyState, ErrorState, LoadingState } from '../components/PageState';
 import { LockIcon } from '../components/icons';
 
 const PAGE_SIZE = 15;
@@ -134,7 +134,14 @@ export default function SuperAdminDashboard() {
             </thead>
             <tbody>
               {pageRows.length === 0 && (
-                <tr><td colSpan={tab === 'students' ? 5 : 4} className="sa-empty">No results found.</td></tr>
+                <tr>
+                  <td colSpan={tab === 'students' ? 5 : 4} className="sa-empty">
+                    <EmptyState
+                      title="No results found."
+                      hint="Try clearing your search text or adjusting the class and status filters."
+                    />
+                  </td>
+                </tr>
               )}
               {pageRows.map((u, i) => (
                 <tr key={u.userId}>

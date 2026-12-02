@@ -986,6 +986,48 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .skeleton-row:last-child { margin-bottom: 0; }
 
 /* =========================
+   Empty States
+========================= */
+
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: var(--space-7) var(--space-5);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  border: 1px dashed var(--border);
+  color: var(--text-secondary);
+}
+.empty-state-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-md);
+  background: var(--primary-light);
+  color: var(--primary-hover);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: var(--space-3);
+}
+.empty-state-title {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 700;
+  color: var(--text);
+}
+.empty-state-hint {
+  margin: 6px 0 0;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  max-width: 440px;
+  line-height: 1.5;
+}
+.empty-state-action { margin-top: var(--space-4); }
+
+/* =========================
    Toast Notifications
 ========================= */
 

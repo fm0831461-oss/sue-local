@@ -72,6 +72,17 @@ export function LoadingState({ message = 'Loading...', pageClass = 'page', varia
   );
 }
 
+export function EmptyState({ icon, title, hint, action }) {
+  return (
+    <div className="empty-state">
+      {icon && <div className="empty-state-icon" aria-hidden="true">{icon}</div>}
+      {title && <p className="empty-state-title">{title}</p>}
+      {hint && <p className="empty-state-hint">{hint}</p>}
+      {action && <div className="empty-state-action">{action}</div>}
+    </div>
+  );
+}
+
 export function ErrorState({ message, onRefresh, title, pageClass = 'page' }) {
   if (title) {
     return (

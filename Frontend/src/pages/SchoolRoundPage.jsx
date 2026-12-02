@@ -9,7 +9,7 @@ import {
 } from '../api/schoolRound';
 import useAsyncData from '../hooks/useAsyncData';
 import PageHeader from '../components/PageHeader';
-import { ErrorState, LoadingState } from '../components/PageState';
+import { EmptyState, ErrorState, LoadingState } from '../components/PageState';
 import { ConfirmDialog } from '../components/Modal';
 import { useToast } from '../context/ToastContext';
 import { minutesLeft } from '../components/adminShared';
@@ -101,7 +101,10 @@ export default function SchoolRoundPage() {
     <>
       <h4>{title} ({data.nominees.length})</h4>
       {data.nominees.length === 0 ? (
-        <p className="muted">Nobody has nominated themselves yet.</p>
+        <EmptyState
+          title="Nobody has nominated themselves yet."
+          hint="Eligible class winners can nominate themselves while this stage is open."
+        />
       ) : (
         <ul>{data.nominees.map((n) => <li key={n.candidateId}>{n.fullName} — {n.className}</li>)}</ul>
       )}

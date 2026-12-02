@@ -16,6 +16,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import RefreshButton from '../components/RefreshButton';
 import StageStepper from '../components/StageStepper';
+import { EmptyState } from '../components/PageState';
 import { ConfirmDialog } from '../components/Modal';
 import useAutoRefresh from '../hooks/useAutoRefresh';
 import { minutesLeft, phaseColor, phaseLabel } from '../components/adminShared';
@@ -323,6 +324,16 @@ export default function AdminClassDetail() {
           ) : (
             <ul>{nonVoters.map((s) => <li key={s.studentId}>{s.fullName}</li>)}</ul>
           )}
+        </div>
+      )}
+
+      {results.length === 0 && (
+        <div className="card">
+          <EmptyState
+            icon={<UsersIcon />}
+            title="No candidates yet"
+            hint="Students in this class can nominate themselves while the Nomination phase is open."
+          />
         </div>
       )}
 

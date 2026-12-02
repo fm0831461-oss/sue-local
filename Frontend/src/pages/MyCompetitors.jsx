@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { getErrorMessage } from '../api/client';
 import { getMyCompetitors } from '../api/election';
 import useAutoRefresh from '../hooks/useAutoRefresh';
-import { LoadingState } from '../components/PageState';
+import { EmptyState, LoadingState } from '../components/PageState';
 import { TrophyIcon } from '../components/icons';
 
 export default function MyCompetitors() {
@@ -43,7 +43,13 @@ export default function MyCompetitors() {
     return (
       <div className="page">
         <h1>My Committee</h1>
-        <div className="card"><p>You haven't nominated yourself for a committee yet.</p></div>
+        <div className="card">
+          <EmptyState
+            icon={<TrophyIcon />}
+            title="You haven't nominated yourself for a committee yet."
+            hint="Open the Nominate tab while nominations are open to run for a committee."
+          />
+        </div>
       </div>
     );
   }

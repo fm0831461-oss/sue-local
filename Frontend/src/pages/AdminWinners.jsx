@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { getAnalyticsWinners } from '../api/analytics';
 import useAsyncData from '../hooks/useAsyncData';
 import PageHeader from '../components/PageHeader';
-import { ErrorState, LoadingState } from '../components/PageState';
+import { EmptyState, ErrorState, LoadingState } from '../components/PageState';
 import { SchoolIcon, UsersIcon, TrophyIcon } from '../components/icons';
 
 export default function AdminWinners() {
@@ -44,7 +44,11 @@ export default function AdminWinners() {
         </div>
         <p className="section-sub">The winners at the level of the whole school.</p>
         {data.schoolWinners.length === 0 ? (
-          <p className="muted">School-level results have not been announced yet.</p>
+          <EmptyState
+            icon={<TrophyIcon />}
+            title="School-level results have not been announced yet."
+            hint="School-wide winners will appear here after the school round finishes and is announced."
+          />
         ) : (
           <div className="winners-grid school">
             {data.schoolWinners.map((w) => (
@@ -67,7 +71,11 @@ export default function AdminWinners() {
         <p className="section-sub">The winners inside each class. Open a class to see all of its winners.</p>
 
         {data.classWinners.length === 0 ? (
-          <p className="muted">No class has announced its winners yet.</p>
+          <EmptyState
+            icon={<UsersIcon />}
+            title="No class has announced its winners yet."
+            hint="Each class appears here as soon as its teacher announces the final committee winners."
+          />
         ) : (
           <>
             <div className="view-toggle">

@@ -1,7 +1,7 @@
 import { getClassResults } from '../api/election';
 import useAsyncData from '../hooks/useAsyncData';
 import useAutoRefresh from '../hooks/useAutoRefresh';
-import { ErrorState, LoadingState } from '../components/PageState';
+import { EmptyState, ErrorState, LoadingState } from '../components/PageState';
 import { SparklesIcon, UsersIcon, TrophyIcon } from '../components/icons';
 
 export default function WinnersPage() {
@@ -20,7 +20,11 @@ export default function WinnersPage() {
       <div className="page">
         <h1>Results</h1>
         <div className="card">
-          <p>The results for your class haven't been announced yet. Check back after the admin closes voting.</p>
+          <EmptyState
+            icon={<TrophyIcon />}
+            title="Results not announced yet"
+            hint="The results for your class haven't been announced yet. Check back after the admin closes voting."
+          />
         </div>
       </div>
     );

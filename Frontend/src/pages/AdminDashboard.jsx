@@ -7,7 +7,7 @@ import { useToast } from '../context/ToastContext';
 import { DonutChart, HBars, StackedBar } from '../components/charts';
 import { PHASES, minutesLeft, pct, phaseColor, phaseLabel, useAdminData } from '../components/adminShared';
 import PageHeader from '../components/PageHeader';
-import { LoadingState } from '../components/PageState';
+import { EmptyState, LoadingState } from '../components/PageState';
 import StatCard from '../components/StatCard';
 import WelcomeCard from '../components/WelcomeCard';
 import { ConfirmDialog } from '../components/Modal';
@@ -172,6 +172,13 @@ export default function AdminDashboard() {
       <div className="admin-page">
         <WelcomeCard />
         {lifecyclePanel}
+        <section className="panel">
+          <EmptyState
+            icon={<SchoolIcon />}
+            title="No active election yet"
+            hint="Use Start New Election above to create a new election and open the Nomination phase across all classes."
+          />
+        </section>
       </div>
     );
   }
@@ -264,7 +271,10 @@ export default function AdminDashboard() {
         <section className="panel">
           <h3>Voting right now</h3>
           {votingNow.length === 0 ? (
-            <p className="muted">No class is currently voting.</p>
+            <EmptyState
+              title="No class is currently voting."
+              hint="Classes appear here live as soon as their teachers open voting."
+            />
           ) : (
             <table className="admin-table">
               <thead><tr><th>Class</th><th>Voted</th><th>Time left</th></tr></thead>

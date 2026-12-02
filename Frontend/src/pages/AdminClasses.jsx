@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { PHASES, minutesLeft, pct, phaseColor, phaseLabel, useAdminData } from '../components/adminShared';
 import PageHeader from '../components/PageHeader';
-import { ErrorState, LoadingState } from '../components/PageState';
+import { EmptyState, ErrorState, LoadingState } from '../components/PageState';
 import { useAuth } from '../context/AuthContext';
 
 export default function AdminClasses() {
@@ -53,7 +53,10 @@ export default function AdminClasses() {
       </div>
 
       {rows.length === 0 ? (
-        <p className="muted">No classes match.</p>
+        <EmptyState
+          title="No classes match."
+          hint="Try clearing your search or switching the phase filter back to All phases."
+        />
       ) : (
         <div className="class-grid">
           {rows.map((c) => {
