@@ -1,7 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Navigate, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { MenuIcon } from './icons';
 import {
   ChevronsLeftIcon,
   ChevronsRightIcon,
@@ -9,6 +8,7 @@ import {
   CommitteesIcon,
   DashboardIcon,
   LogoutIcon,
+  MenuIcon,
   SchoolIcon,
   TrophyIcon,
   UsersIcon,
@@ -31,6 +31,9 @@ const SUPER_ONLY_NAV = [
 export default function AdminLayout() {
   const { auth, logout } = useAuth();
   const [open, setOpen] = useState(false);
+  const wasOpenRef = useRef(false);
+  const burgerRef = useRef(null);
+  const sidebarRef = useRef(null);
   const [collapsed, setCollapsed] = useState(() => {
     try { return localStorage.getItem(COLLAPSE_KEY) === '1'; } catch { return false; }
   });
@@ -42,6 +45,40 @@ export default function AdminLayout() {
     });
   };
   const { pathname } = useLocation();
+
+  // Close mobile drawer automatically on route changes.
+  useEffect(() => {
+    setOpen(false);
+  }, [pathname]);
+
+  // Escape-to-close, body scroll lock, and focus movement into/out of mobile drawer.
+  useEffect(() => {
+    if (open) {
+      wasOpenRef.current = true;
+      const prevOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+
+      const focusTarget = sidebarRef.current?.querySelector('.drawer-close-btn, .admin-nav-link');
+      const raf = requestAnimationFrame(() => focusTarget?.focus());
+
+      const onKeyDown = (e) => {
+        if (e.key === 'Escape') setOpen(false);
+      };
+      window.addEventListener('keydown', onKeyDown);
+
+      return () => {
+        cancelAnimationFrame(raf);
+        document.body.style.overflow = prevOverflow;
+        window.removeEventListener('keydown', onKeyDown);
+      };
+    }
+
+    if (wasOpenRef.current) {
+      wasOpenRef.current = false;
+      burgerRef.current?.focus();
+    }
+    return undefined;
+  }, [open]);
 
   const isSuper = auth?.role === 'SuperAdmin';
   const nav = isSuper
@@ -64,16 +101,30 @@ export default function AdminLayout() {
   return (
     <div className="admin-shell">
       <div className="admin-mobilebar">
-        <button className="burger" onClick={() => setOpen(true)} aria-label="Open menu"><MenuIcon width={20} height={20} /></button>
+        <button
+          ref={burgerRef}
+          type="button"
+          className="burger"
+          onClick={() => setOpen((prev) => !prev)}
+          aria-expanded={open}
+          aria-controls="admin-sidebar"
+          aria-label={open ? 'Close menu' : 'Open menu'}
+        >
+          <MenuIcon width={20} height={20} />
+        </button>
         <span className="admin-mobilebar-title">
           <img src="/schoolLogo.jpg" alt="" width={30} height={30} />
           SUE
         </span>
       </div>
 
-      {open && <div className="admin-backdrop" onClick={() => setOpen(false)} />}
+      {open && <div className="admin-backdrop" onClick={() => setOpen(false)} aria-hidden="true" />}
 
-      <aside className={`admin-sidebar ${open ? 'open' : ''} ${collapsed ? 'collapsed' : ''}`}>
+      <aside
+        id="admin-sidebar"
+        ref={sidebarRef}
+        className={`admin-sidebar ${open ? 'open' : ''} ${collapsed ? 'collapsed' : ''}`}
+      >
         <div className="admin-brand">
           <div className="admin-brand-main">
             <span className="admin-brand-logo"><img src="/schoolLogo.jpg" alt="School logo" width={32} height={32} /></span>
@@ -82,6 +133,14 @@ export default function AdminLayout() {
               <span className="admin-brand-sub">{isSuper ? 'Admin panel' : 'Teacher panel'}</span>
             </div>
           </div>
+          <button
+            type="button"
+            className="drawer-close-btn"
+            onClick={() => setOpen(false)}
+            aria-label="Close navigation menu"
+          >
+            &times;
+          </button>
           <button
             type="button"
             className="sidebar-collapse-btn"

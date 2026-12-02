@@ -1,7 +1,8 @@
-import { Suspense, lazy } from 'react';
-import { Navigate, NavLink, Route, Routes } from 'react-router-dom';
+import { Suspense, lazy, useEffect, useState } from 'react';
+import { Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
 import { LoadingState } from './components/PageState';
+import { MenuIcon } from './components/icons';
 import LoginPage from './pages/LoginPage';
 
 // Lazy-loaded by route so student pages, SignalR (VotingPage only), and the admin shell split cleanly.
@@ -31,27 +32,57 @@ function ProtectedRoute({ role, children }) {
 
 function TopBar() {
   const { auth, logout } = useAuth();
+  const { pathname } = useLocation();
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!menuOpen) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [menuOpen]);
+
   if (!auth) return null;
   if (auth.role === 'Admin' || auth.role === 'SuperAdmin') return null; // they use the sidebar layout
   const linkClass = ({ isActive }) => (isActive ? 'active' : undefined);
   return (
-    <div className="topbar">
-      <div className="topbar-brand">
-        <span className="topbar-logo"><img src="/schoolLogo.jpg" alt="School logo" width={30} height={30} /></span>
-        <span className="topbar-name">SUE</span>
+    <header className="topbar">
+      <div className="topbar-row">
+        <div className="topbar-brand">
+          <span className="topbar-logo"><img src="/schoolLogo.jpg" alt="School logo" width={30} height={30} /></span>
+          <span className="topbar-name">SUE</span>
+        </div>
+        <button
+          type="button"
+          className="topbar-menu-btn"
+          onClick={() => setMenuOpen((prev) => !prev)}
+          aria-expanded={menuOpen}
+          aria-controls="student-nav"
+          aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+        >
+          <MenuIcon width={20} height={20} />
+        </button>
       </div>
-      <div className="topbar-links">
-        <NavLink to="/nominate" className={linkClass}>Nominate</NavLink>
-        <NavLink to="/vote" className={linkClass}>Vote</NavLink>
-        <NavLink to="/my-competitors" className={linkClass}>My Committee</NavLink>
-        <NavLink to="/results" className={linkClass}>Class Results</NavLink>
-        <NavLink to="/school-round" className={linkClass}>School Round</NavLink>
+      <div id="student-nav" className={`topbar-menu ${menuOpen ? 'open' : ''}`}>
+        <nav className="topbar-links" aria-label="Student navigation">
+          <NavLink to="/nominate" className={linkClass} onClick={() => setMenuOpen(false)}>Nominate</NavLink>
+          <NavLink to="/vote" className={linkClass} onClick={() => setMenuOpen(false)}>Vote</NavLink>
+          <NavLink to="/my-competitors" className={linkClass} onClick={() => setMenuOpen(false)}>My Committee</NavLink>
+          <NavLink to="/results" className={linkClass} onClick={() => setMenuOpen(false)}>Class Results</NavLink>
+          <NavLink to="/school-round" className={linkClass} onClick={() => setMenuOpen(false)}>School Round</NavLink>
+        </nav>
+        <div className="topbar-user">
+          <span><b>{auth.fullName}</b> ({auth.role})</span>
+          <button type="button" onClick={logout}>Log out</button>
+        </div>
       </div>
-      <div className="topbar-user">
-        <span><b>{auth.fullName}</b> ({auth.role})</span>
-        <button onClick={logout}>Log out</button>
-      </div>
-    </div>
+    </header>
   );
 }
 
