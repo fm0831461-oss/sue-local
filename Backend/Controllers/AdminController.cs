@@ -1,0 +1,150 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using SchoolElections.Common;
+using SchoolElections.DTOs;
+using SchoolElections.Filters;
+using SchoolElections.Services;
+
+namespace SchoolElections.Controllers;
+
+[ApiController]
+[Route("api/[controller]")]
+[Authorize(Roles = "Admin,SuperAdmin")] // read endpoints; every change below is Admin-only
+public class AdminController : ControllerBase
+{
+    private readonly IClassElectionService _service;
+    private readonly IActiveElectionService _activeElection;
+
+    public AdminController(IClassElectionService service, IActiveElectionService activeElection)
+    {
+        _service = service;
+        _activeElection = activeElection;
+    }
+
+    [HttpGet("classes")]
+    public async Task<IActionResult> GetClasses()
+    {
+        var electionId = await _activeElection.GetActiveElectionIdAsync();
+        var classes = await _service.GetClassesOverviewAsync(electionId);
+        // a teacher only ever sees their own class
+        if (User.IsAdmin()) classes = classes.Where(c => c.ClassId == User.GetAdminClassId()).ToList();
+        return Ok(classes);
+    }
+
+    [HttpGet("classes/{classId}/non-voters")]
+    [RequireOwnClass]
+    public async Task<IActionResult> GetNonVoters(long classId, [FromQuery] string? roundType = null, [FromQuery] int? roundNumber = null)
+    {
+        var electionId = await _activeElection.GetActiveElectionIdAsync();
+        return Ok(await _service.GetNonVotersAsync(classId, electionId));
+    }
+
+    [HttpPost("classes/{classId}/advance-to-voting")]
+    [Authorize(Roles = "Admin")]
+    [RequireOwnClass]
+    public async Task<IActionResult> AdvanceToVoting(long classId, [FromQuery] int minutes = 60)
+    {
+        var electionId = await _activeElection.GetActiveElectionIdAsync();
+        var deadline = DateTime.UtcNow.AddMinutes(minutes);
+
+        var (success, message) = await _service.AdvanceToVotingAsync(classId, electionId, User.GetUserId(), deadline);
+        if (!success) return BadRequest(message);
+        return Ok(new { message, votingDeadline = new DateTimeOffset(deadline) });
+    }
+
+    [HttpPost("classes/{classId}/close-voting")]
+    [Authorize(Roles = "Admin")]
+    [RequireOwnClass]
+    public async Task<IActionResult> CloseVoting(long classId)
+    {
+        var electionId = await _activeElection.GetActiveElectionIdAsync();
+        var (success, message) = await _service.CloseVotingAsync(classId, electionId);
+        if (!success) return BadRequest(message);
+        return Ok(new { message });
+    }
+
+    [HttpPost("classes/{classId}/start-revote")]
+    [Authorize(Roles = "Admin")]
+    [RequireOwnClass]
+    public async Task<IActionResult> StartRevote(long classId, [FromQuery] int minutes = 30)
+    {
+        var electionId = await _activeElection.GetActiveElectionIdAsync();
+        var (success, message) = await _service.StartRevoteAsync(classId, electionId, minutes);
+        if (!success) return BadRequest(message);
+        return Ok(new { message });
+    }
+
+    [HttpPost("classes/{classId}/extend-timer")]
+    [Authorize(Roles = "Admin")]
+    [RequireOwnClass]
+    public async Task<IActionResult> ExtendTimer(long classId, [FromBody] ExtendTimerRequestDto request)
+    {
+        var electionId = await _activeElection.GetActiveElectionIdAsync();
+        var (success, message) = await _service.ExtendTimerAsync(classId, electionId, request.AdditionalMinutes);
+        if (!success) return BadRequest(message);
+        return Ok(new { message });
+    }
+
+    [HttpGet("classes/{classId}/results")]
+    [RequireOwnClass]
+    public async Task<IActionResult> GetResults(long classId)
+    {
+        var electionId = await _activeElection.GetActiveElectionIdAsync();
+        return Ok(await _service.GetResultsAsync(classId, electionId));
+    }
+
+    [HttpPost("classes/{classId}/announce")]
+    [Authorize(Roles = "Admin")]
+    [RequireOwnClass]
+    public async Task<IActionResult> Announce(long classId)
+    {
+        var electionId = await _activeElection.GetActiveElectionIdAsync();
+        var (success, message) = await _service.AnnounceAsync(classId, electionId);
+        if (!success) return BadRequest(message);
+        return Ok(new { message });
+    }
+
+    [HttpGet("classes/{classId}/students")]
+    [RequireOwnClass]
+    public async Task<IActionResult> GetClassStudents(long classId, [FromServices] IStudentService students)
+    {
+        var electionId = await _activeElection.GetActiveElectionIdOrNullAsync();
+        if (electionId != null)
+            return Ok(await _service.GetClassStudentsAsync(classId, electionId.Value));
+
+        // Even before an election is created, show the class's students from dbo.StudentExtension.
+        var absent = await students.AbsentTodayIdsAsync();
+        var list = (await students.AllStudentsOfClassAsync(classId)).Select(s =>
+        {
+            var blocked = absent.Contains(s.Id);
+            return new ClassStudentRowDto
+            {
+                StudentId = s.Id,
+                FullName = s.FullName,
+                Username = s.Email,
+                HasVoted = false,
+                NominatedFor = null,
+                IsBlocked = blocked,
+                IsActive = s.AccountActive && !blocked
+            };
+        }).ToList();
+        return Ok(list);
+    }
+
+    [HttpGet("turnout")]
+    public async Task<IActionResult> GetTurnout([FromQuery] string? roundType = null, [FromQuery] int? roundNumber = null)
+    {
+        var electionId = await _activeElection.GetActiveElectionIdAsync();
+        var summary = await _service.GetTurnoutAsync(electionId);
+
+        if (User.IsAdmin())
+        {
+            var mine = User.GetAdminClassId();
+            summary.ByClass = summary.ByClass.Where(c => c.ClassId == mine).ToList();
+            summary.TotalVoted = summary.ByClass.Sum(c => c.VotedCount);
+            summary.TotalNotVoted = summary.ByClass.Sum(c => c.NotVotedCount);
+            summary.TotalStudents = summary.TotalVoted + summary.TotalNotVoted;
+        }
+        return Ok(summary);
+    }
+}

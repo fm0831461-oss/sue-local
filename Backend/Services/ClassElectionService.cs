@@ -1,0 +1,1048 @@
+using Microsoft.AspNetCore.SignalR;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Options;
+using SchoolElections.DTOs;
+using SchoolElections.Hubs;
+using SchoolElections.Models;
+
+namespace SchoolElections.Services;
+
+public interface IClassElectionService
+{
+    // student side
+    Task<ClassStageInfoDto> GetStageInfoAsync(long studentId, long classId, long electionId);
+    Task<List<CommitteeStatusDto>> GetCommitteesForClassAsync(long classId, long studentId, long electionId);
+    Task<(bool success, string message)> NominateAsync(long studentId, long classId, long electionId, long committeeId);
+    Task<MyNominationDto> GetMyNominationAsync(long studentId, long electionId);
+    Task<List<ClassWinnerDto>?> GetAnnouncedWinnersAsync(long classId, long electionId);
+    Task<MyCompetitorsResponseDto?> GetMyCompetitorsAsync(long studentId, long classId, long electionId);
+
+    Task<VotingStatusDto?> GetVotingStatusAsync(long studentId, long classId, long electionId);
+    Task<List<BallotCommitteeDto>> GetBallotAsync(long studentId, long classId, long electionId);
+    Task<(bool success, string message)> SaveDraftAsync(long studentId, long classId, long electionId, long committeeId, long candidateId);
+    Task<SubmitVoteResponseDto> SubmitAsync(long studentId, long classId, long electionId);
+    Task<bool> HasSubmittedAsync(long studentId, long classId, long electionId);
+
+    // admin side
+    Task<List<ClassOverviewDto>> GetClassesOverviewAsync(long electionId);
+    Task<List<NonVoterDto>> GetNonVotersAsync(long classId, long electionId);
+    Task<(bool success, string message)> AdvanceToVotingAsync(long classId, long electionId, long adminId, DateTime votingDeadline);
+    Task<(bool success, string message)> CloseVotingAsync(long classId, long electionId);
+    Task<(bool success, string message)> StartRevoteAsync(long classId, long electionId, int minutes);
+    Task<(bool success, string message)> ExtendTimerAsync(long classId, long electionId, int minutes);
+    Task<List<CommitteeResultDto>> GetResultsAsync(long classId, long electionId);
+    Task<(bool success, string message)> AnnounceAsync(long classId, long electionId);
+    Task<TurnoutSummaryDto> GetTurnoutAsync(long electionId);
+    Task<List<ClassStudentRowDto>> GetClassStudentsAsync(long classId, long electionId);
+    Task<(bool success, string message)> BlockStudentAsync(long classId, long studentId, long adminId, long electionId);
+    Task<(bool success, string message)> UnblockStudentAsync(long classId, long studentId, long adminId, long electionId);
+
+    // background timer
+    Task<List<(long classId, DateTime deadline)>> GetVotingDeadlinesAsync(long electionId);
+    Task CloseVotingIfStillOpenAsync(long classId, long electionId, DateTime expectedDeadline);
+}
+
+// Everything about the election inside one class.
+//
+// The class election has three stages, one after the other:
+//   1. Secretary ("Leader")            2. Assistant Secretary ("Co-Leader", opposite gender)
+//   3. The other committees
+// Each (class, committee) has its own SUE.Phase row; a revote adds a new Phase row with RoundNo + 1.
+// Phase.StatusId is Nomination -> Voting -> Closed -> Announced (Announced = the committee is decided).
+// The "current stage" of a class is NOT stored: it is the first stage whose committees are not all Announced.
+public class ClassElectionService : IClassElectionService
+{
+    public const string Secretary = "Secretary";
+    public const string Assistant = "Assistant";
+    public const string Committees = "Committees";
+
+    private readonly AppDbContext _context;
+    private readonly ILookupService _lookups;
+    private readonly IStudentService _students;
+    private readonly IMemoryCache _cache;
+    private readonly IHubContext<VotingHub> _hub;
+    private readonly SueOptions _opt;
+
+    public ClassElectionService(
+        AppDbContext context, ILookupService lookups, IStudentService students,
+        IMemoryCache cache, IHubContext<VotingHub> hub, IOptions<SueOptions> options)
+    {
+        _context = context;
+        _lookups = lookups;
+        _students = students;
+        _cache = cache;
+        _hub = hub;
+        _opt = options.Value;
+    }
+
+    // ============================================================ state
+
+    private static string Label(string stage) => stage switch
+    {
+        Secretary => "Secretary",
+        Assistant => "Assistant Secretary",
+        _ => "Other committees"
+    };
+
+    private static int NumberOf(string stage) => stage == Secretary ? 1 : stage == Assistant ? 2 : 3;
+
+    private static List<long> StageIdsOf(SueLookups lk, string stage) =>
+        stage == Secretary ? new List<long> { lk.Secretary.Id }
+        : stage == Assistant ? new List<long> { lk.Assistant.Id }
+        : lk.Others.Select(o => o.Id).ToList();
+
+    private static string StageOfCommittee(SueLookups lk, long committeeId) =>
+        committeeId == lk.Secretary.Id ? Secretary : committeeId == lk.Assistant.Id ? Assistant : Committees;
+
+    private sealed class ClassState
+    {
+        public long ElectionId { get; set; }
+        public long ClassId { get; set; }
+        public SueLookups Lk { get; set; } = null!;
+        public List<Phase> All { get; set; } = new();
+        public Dictionary<long, Phase> Current { get; set; } = new();   // committeeId -> latest round
+        public string Stage { get; set; } = Secretary;
+        public bool Finished { get; set; }
+        public string PhaseName { get; set; } = "Nomination";
+        public List<long> StageIds { get; set; } = new();
+        public List<Phase> StagePhases => StageIds.Select(id => Current[id]).ToList();
+    }
+
+    private async Task<ClassState> LoadStateAsync(long electionId, long classId)
+    {
+        var lk = await _lookups.GetAsync();
+
+        var all = await _context.Phases
+            .Where(p => p.ElectionId == electionId && p.ClassId == classId)
+            .ToListAsync();
+
+        var added = false;
+        foreach (var committee in lk.AllCommittees)
+        {
+            if (all.Any(p => p.CommitteeId == committee.Id)) continue;
+            var phase = new Phase
+            {
+                ElectionId = electionId,
+                ClassId = classId,
+                CommitteeId = committee.Id,
+                StatusId = lk.NominationId,
+                RoundNo = 1
+            };
+            _context.Phases.Add(phase);
+            all.Add(phase);
+            added = true;
+        }
+        if (added) await _context.SaveChangesAsync();
+
+        var st = new ClassState { ElectionId = electionId, ClassId = classId, Lk = lk, All = all };
+        st.Current = all
+            .Where(p => p.CommitteeId != null)
+            .GroupBy(p => p.CommitteeId!.Value)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(p => p.RoundNo).First());
+
+        st.Finished = true;
+        st.Stage = Committees;
+        foreach (var stage in new[] { Secretary, Assistant, Committees })
+        {
+            var ids = StageIdsOf(lk, stage);
+            if (ids.All(id => st.Current[id].StatusId == lk.AnnouncedId)) continue;
+            st.Stage = stage;
+            st.Finished = false;
+            break;
+        }
+        st.StageIds = StageIdsOf(lk, st.Stage);
+        st.PhaseName = st.Finished ? "Announced" : PhaseNameOf(st);
+        return st;
+    }
+
+    private static string PhaseNameOf(ClassState st)
+    {
+        var lk = st.Lk;
+        var phases = st.StagePhases;
+        if (phases.Any(p => p.StatusId == lk.VotingId)) return "Voting";
+        if (phases.Any(p => p.StatusId == lk.NominationId)) return "Nomination";
+        if (phases.Any(p => p.StatusId == lk.ClosedId)) return "Closed";
+        return "Announced";
+    }
+
+    private sealed class CandRow
+    {
+        public Candidate Entity { get; set; } = null!;
+        public long Id => Entity.Id;
+        public long AccountId { get; set; }
+        public long CommitteeId { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public bool IsWinner => Entity.IsWinner;
+    }
+
+    private async Task<List<CandRow>> CandidatesAsync(ClassState st)
+    {
+        var phaseIds = st.All.Select(p => p.Id).ToList();
+        var rows = await _context.Candidates
+            .Where(c => c.PhaseId != null && phaseIds.Contains(c.PhaseId.Value) && c.Status == "Active")
+            .ToListAsync();
+
+        var accIds = rows.Where(r => r.AccountId != null).Select(r => r.AccountId!.Value).Distinct().ToList();
+        var names = await _context.Accounts.AsNoTracking()
+            .Where(a => accIds.Contains(a.Id))
+            .Select(a => new { a.Id, Name = a.FullNameEN ?? a.FullNameAR ?? "" })
+            .ToDictionaryAsync(a => a.Id, a => a.Name);
+
+        var phaseCommittee = st.All.ToDictionary(p => p.Id, p => p.CommitteeId ?? 0);
+
+        return rows.Select(r => new CandRow
+        {
+            Entity = r,
+            AccountId = r.AccountId ?? 0,
+            CommitteeId = phaseCommittee[r.PhaseId!.Value],
+            Name = names.GetValueOrDefault(r.AccountId ?? 0, "?")
+        }).ToList();
+    }
+
+    private async Task<Dictionary<long, int>> TallyAsync(long phaseId)
+    {
+        var rows = await _context.Votes.AsNoTracking()
+            .Where(v => v.PhaseId == phaseId && v.CandidateId != null)
+            .GroupBy(v => v.CandidateId!.Value)
+            .Select(g => new { Id = g.Key, Count = g.Count() })
+            .ToListAsync();
+        return rows.ToDictionary(r => r.Id, r => r.Count);
+    }
+
+    // The newest round that actually has votes.
+    private async Task<Dictionary<long, int>> AuthoritativeTallyAsync(ClassState st, long committeeId)
+    {
+        foreach (var p in st.All.Where(p => p.CommitteeId == committeeId).OrderByDescending(p => p.RoundNo))
+        {
+            var t = await TallyAsync(p.Id);
+            if (t.Count > 0) return t;
+        }
+        return new Dictionary<long, int>();
+    }
+
+    // Candidates still in the race in the committee's latest round: everybody in round 1,
+    // only the top-tied ones of the previous round afterwards.
+    private async Task<List<long>> EligibleIdsAsync(ClassState st, long committeeId, List<CandRow> cands)
+    {
+        var ids = cands.Where(c => c.CommitteeId == committeeId).Select(c => c.Id).ToList();
+        var phases = st.All.Where(p => p.CommitteeId == committeeId).OrderBy(p => p.RoundNo).ToList();
+        for (var i = 0; i < phases.Count - 1; i++)
+        {
+            var t = await TallyAsync(phases[i].Id);
+            var withVotes = ids.Where(id => t.ContainsKey(id)).ToList();
+            if (withVotes.Count == 0) break;
+            var max = withVotes.Max(id => t[id]);
+            ids = withVotes.Where(id => t[id] == max).ToList();
+        }
+        return ids;
+    }
+
+    private static List<long> TopOf(Dictionary<long, int> tally, IEnumerable<long> among)
+    {
+        var rows = among.Where(tally.ContainsKey).ToList();
+        if (rows.Count == 0) return new List<long>();
+        var max = rows.Max(id => tally[id]);
+        return rows.Where(id => tally[id] == max).ToList();
+    }
+
+    // Phases whose votes count as "this round's turnout".
+    private async Task<List<long>> VotePhaseIdsAsync(ClassState st)
+    {
+        var voting = st.StagePhases.Where(p => p.StatusId == st.Lk.VotingId).Select(p => p.Id).ToList();
+        if (voting.Count > 0) return voting;
+
+        var ids = st.StagePhases.Select(p => p.Id).ToList();
+        return await _context.Votes.AsNoTracking()
+            .Where(v => v.PhaseId != null && ids.Contains(v.PhaseId.Value))
+            .Select(v => v.PhaseId!.Value)
+            .Distinct()
+            .ToListAsync();
+    }
+
+    private async Task<HashSet<long>> VotersAsync(List<long> phaseIds)
+    {
+        if (phaseIds.Count == 0) return new HashSet<long>();
+        var ids = await _context.Votes.AsNoTracking()
+            .Where(v => v.PhaseId != null && phaseIds.Contains(v.PhaseId.Value) && v.VoterId != null)
+            .Select(v => v.VoterId!.Value)
+            .Distinct()
+            .ToListAsync();
+        return ids.ToHashSet();
+    }
+
+    private async Task<bool> HasCandidacyAsync(long studentId, long electionId)
+    {
+        return await (
+            from c in _context.Candidates.AsNoTracking()
+            join p in _context.Phases.AsNoTracking() on c.PhaseId equals p.Id
+            where c.AccountId == studentId && c.Status == "Active" && p.ElectionId == electionId && p.ClassId != null
+            select c.Id).AnyAsync();
+    }
+
+    private sealed class WinnerInfo
+    {
+        public long AccountId { get; set; }
+        public string FullName { get; set; } = string.Empty;
+        public string? Gender { get; set; }
+    }
+
+    private async Task<WinnerInfo?> SecretaryWinnerAsync(ClassState st, List<CandRow> cands)
+    {
+        var w = cands.FirstOrDefault(c => c.CommitteeId == st.Lk.Secretary.Id && c.IsWinner);
+        if (w == null) return null;
+        var student = await _students.FindStudentAsync(w.AccountId);
+        return new WinnerInfo
+        {
+            AccountId = w.AccountId,
+            FullName = w.Name,
+            Gender = _students.GenderOf(student?.NationalId)
+        };
+    }
+
+    private static string Opposite(string g) => g == "Male" ? "Female" : "Male";
+    private static string Word(string g) => g == "Male" ? "boys" : "girls";
+    private static string ArticleWord(string g) => g == "Male" ? "a boy" : "a girl";
+
+    // ============================================================ student: nomination
+
+    public async Task<ClassStageInfoDto> GetStageInfoAsync(long studentId, long classId, long electionId)
+    {
+        var st = await LoadStateAsync(electionId, classId);
+        var info = new ClassStageInfoDto
+        {
+            Stage = st.Stage,
+            StageLabel = Label(st.Stage),
+            StageNumber = NumberOf(st.Stage),
+            Phase = st.PhaseName
+        };
+
+        if (st.Finished || st.PhaseName != "Nomination") return info;
+
+        var already = await HasCandidacyAsync(studentId, electionId);
+        info.CanNominate = !already && !await _students.IsBlockedAsync(studentId);
+
+        if (st.Stage == Assistant)
+        {
+            var cands = await CandidatesAsync(st);
+            var winner = await SecretaryWinnerAsync(st, cands);
+            if (winner != null)
+            {
+                info.SecretaryName = winner.FullName;
+                if (winner.Gender != null)
+                {
+                    var allowed = Opposite(winner.Gender);
+                    info.AllowedGender = Word(allowed);
+                    info.Note = $"The class Secretary is {winner.FullName} ({ArticleWord(winner.Gender)}), so only {Word(allowed)} can nominate for Assistant Secretary.";
+
+                    var me = await _students.FindStudentAsync(studentId);
+                    var mine = _students.GenderOf(me?.NationalId);
+                    if (mine == null)
+                    {
+                        info.CanNominate = false;
+                        info.Note += " Your gender could not be read from your national id, so please tell your class admin.";
+                    }
+                    else if (mine != allowed)
+                    {
+                        info.CanNominate = false;
+                    }
+                }
+                else
+                {
+                    info.Note = $"The class Secretary is {winner.FullName}. Their gender could not be read, so the Assistant Secretary nomination is open to everyone.";
+                }
+            }
+        }
+        return info;
+    }
+
+    public async Task<List<CommitteeStatusDto>> GetCommitteesForClassAsync(long classId, long studentId, long electionId)
+    {
+        var st = await LoadStateAsync(electionId, classId);
+        var cands = await CandidatesAsync(st);
+        var mine = cands.FirstOrDefault(c => c.AccountId == studentId)?.CommitteeId;
+
+        return st.Lk.AllCommittees
+            .Where(c => st.StageIds.Contains(c.Id))
+            .Select(c =>
+            {
+                var count = cands.Count(x => x.CommitteeId == c.Id);
+                return new CommitteeStatusDto
+                {
+                    CommitteeId = c.Id,
+                    Name = c.StatusName ?? "?",
+                    CandidateCount = count,
+                    IsFull = count >= _opt.MaxCandidatesPerCommittee,
+                    IHaveNominatedHere = mine == c.Id
+                };
+            }).ToList();
+    }
+
+    public async Task<MyNominationDto> GetMyNominationAsync(long studentId, long electionId)
+    {
+        var lk = await _lookups.GetAsync();
+        var committeeId = await (
+            from c in _context.Candidates.AsNoTracking()
+            join p in _context.Phases.AsNoTracking() on c.PhaseId equals p.Id
+            where c.AccountId == studentId && c.Status == "Active" && p.ElectionId == electionId && p.ClassId != null
+            select p.CommitteeId).FirstOrDefaultAsync();
+
+        if (committeeId == null) return new MyNominationDto { HasNominated = false };
+        return new MyNominationDto
+        {
+            HasNominated = true,
+            CommitteeId = committeeId,
+            CommitteeName = lk.CommitteeName(committeeId)
+        };
+    }
+
+    public async Task<(bool success, string message)> NominateAsync(long studentId, long classId, long electionId, long committeeId)
+    {
+        if (await _students.IsBlockedAsync(studentId))
+            return (false, "You are marked absent today, so you can't nominate.");
+
+        var st = await LoadStateAsync(electionId, classId);
+        if (st.Finished || st.PhaseName != "Nomination")
+            return (false, "Nomination is not open for your class right now.");
+
+        if (!st.StageIds.Contains(committeeId))
+            return (false, $"Right now only the {Label(st.Stage)} nomination is open for your class.");
+
+        var cands = await CandidatesAsync(st);
+
+        if (st.Stage == Assistant)
+        {
+            var winner = await SecretaryWinnerAsync(st, cands);
+            if (winner?.Gender != null)
+            {
+                var allowed = Opposite(winner.Gender);
+                var me = await _students.FindStudentAsync(studentId);
+                var mine = _students.GenderOf(me?.NationalId);
+                if (mine == null)
+                    return (false, "Your gender could not be read from your national id, so you can't be checked for Assistant Secretary. Please tell your class admin.");
+                if (mine != allowed)
+                    return (false, $"The class Secretary is {ArticleWord(winner.Gender)}, so only {Word(allowed)} can nominate for Assistant Secretary.");
+            }
+        }
+
+        if (await HasCandidacyAsync(studentId, electionId))
+            return (false, "You have already nominated yourself for a committee.");
+
+        if (cands.Count(c => c.CommitteeId == committeeId) >= _opt.MaxCandidatesPerCommittee)
+            return (false, "This committee already has the maximum number of candidates.");
+
+        var phase = st.All.First(p => p.CommitteeId == committeeId && p.RoundNo == 1);
+        _context.Candidates.Add(new Candidate
+        {
+            AccountId = studentId,
+            PhaseId = phase.Id,
+            Status = "Active",
+            CreatedAt = DateTime.UtcNow,
+            IsWinner = false
+        });
+        await _context.SaveChangesAsync();
+        return (true, "Nomination successful.");
+    }
+
+    public async Task<List<ClassWinnerDto>?> GetAnnouncedWinnersAsync(long classId, long electionId)
+    {
+        var st = await LoadStateAsync(electionId, classId);
+        if (!st.Finished) return null;
+
+        var cands = await CandidatesAsync(st);
+        return st.Lk.AllCommittees
+            .Select(c => new { Committee = c, Winner = cands.FirstOrDefault(x => x.CommitteeId == c.Id && x.IsWinner) })
+            .Where(x => x.Winner != null)
+            .Select(x => new ClassWinnerDto { CommitteeName = x.Committee.StatusName ?? "?", WinnerName = x.Winner!.Name })
+            .ToList();
+    }
+
+    public async Task<MyCompetitorsResponseDto?> GetMyCompetitorsAsync(long studentId, long classId, long electionId)
+    {
+        var st = await LoadStateAsync(electionId, classId);
+        var cands = await CandidatesAsync(st);
+        var mine = cands.FirstOrDefault(c => c.AccountId == studentId);
+        if (mine == null) return null;
+
+        var tally = await AuthoritativeTallyAsync(st, mine.CommitteeId);
+        var competitors = cands.Where(c => c.CommitteeId == mine.CommitteeId).ToList();
+
+        return new MyCompetitorsResponseDto
+        {
+            CommitteeName = st.Lk.CommitteeName(mine.CommitteeId),
+            IsDecided = competitors.Any(c => c.IsWinner),
+            Competitors = competitors.Select(c => new CompetitorDto
+            {
+                StudentName = c.Name,
+                VoteCount = tally.GetValueOrDefault(c.Id),
+                IsWinner = c.IsWinner
+            }).ToList()
+        };
+    }
+
+    // ============================================================ student: voting
+
+    private static string DraftKey(long studentId, long phaseId) => $"draft:{studentId}:{phaseId}";
+
+    public async Task<VotingStatusDto?> GetVotingStatusAsync(long studentId, long classId, long electionId)
+    {
+        var st = await LoadStateAsync(electionId, classId);
+        var voting = st.StagePhases.Where(p => p.StatusId == st.Lk.VotingId).ToList();
+        var round = voting.Count > 0 ? voting.Max(p => p.RoundNo ?? 1) : 1;
+
+        DateTime? deadline = voting.Where(p => p.VotingDeadline != null).Select(p => p.VotingDeadline).Max();
+
+        return new VotingStatusDto
+        {
+            Phase = st.PhaseName,
+            Stage = st.Stage,
+            StageLabel = Label(st.Stage),
+            StageNumber = NumberOf(st.Stage),
+            VotingDeadline = deadline.HasValue
+                ? new DateTimeOffset(DateTime.SpecifyKind(deadline.Value, DateTimeKind.Utc))
+                : null,
+            RoundType = round > 1 ? "Revote" : "Normal",
+            RoundNumber = round,
+            HasSubmittedThisRound = await HasSubmittedAsync(st, studentId)
+        };
+    }
+
+    private async Task<bool> HasSubmittedAsync(ClassState st, long studentId)
+    {
+        var phaseIds = await VotePhaseIdsAsync(st);
+        if (phaseIds.Count == 0) return false;
+        return await _context.Votes.AsNoTracking()
+            .AnyAsync(v => v.VoterId == studentId && v.PhaseId != null && phaseIds.Contains(v.PhaseId.Value));
+    }
+
+    public async Task<bool> HasSubmittedAsync(long studentId, long classId, long electionId)
+        => await HasSubmittedAsync(await LoadStateAsync(electionId, classId), studentId);
+
+    private sealed class BallotEntry
+    {
+        public Phase Phase { get; set; } = null!;
+        public BallotCommitteeDto Dto { get; set; } = null!;
+    }
+
+    private async Task<List<BallotEntry>> BuildBallotAsync(ClassState st, long studentId)
+    {
+        var result = new List<BallotEntry>();
+        if (st.Finished || st.PhaseName != "Voting") return result;
+
+        var cands = await CandidatesAsync(st);
+
+        foreach (var phase in st.StagePhases.Where(p => p.StatusId == st.Lk.VotingId))
+        {
+            var committeeId = phase.CommitteeId!.Value;
+            var eligible = await EligibleIdsAsync(st, committeeId, cands);
+            if (phase.RoundNo == 1 && eligible.Count <= 1) continue;   // nothing to choose from
+            if (eligible.Count == 0) continue;
+
+            long? draft = _cache.TryGetValue(DraftKey(studentId, phase.Id), out long d) ? d : null;
+
+            result.Add(new BallotEntry
+            {
+                Phase = phase,
+                Dto = new BallotCommitteeDto
+                {
+                    CommitteeId = committeeId,
+                    CommitteeName = st.Lk.CommitteeName(committeeId),
+                    MyDraftCandidateId = draft,
+                    Candidates = cands
+                        .Where(c => eligible.Contains(c.Id))
+                        .Select(c => new CandidateOptionDto { CandidateId = c.Id, StudentName = c.Name })
+                        .ToList()
+                }
+            });
+        }
+        return result;
+    }
+
+    public async Task<List<BallotCommitteeDto>> GetBallotAsync(long studentId, long classId, long electionId)
+    {
+        var st = await LoadStateAsync(electionId, classId);
+        return (await BuildBallotAsync(st, studentId)).Select(b => b.Dto).ToList();
+    }
+
+    public async Task<(bool success, string message)> SaveDraftAsync(long studentId, long classId, long electionId, long committeeId, long candidateId)
+    {
+        if (await _students.IsBlockedAsync(studentId))
+            return (false, "You are marked absent today, so you can't vote.");
+
+        var st = await LoadStateAsync(electionId, classId);
+        if (st.PhaseName != "Voting") return (false, "Voting is not open for your class right now.");
+
+        var entry = (await BuildBallotAsync(st, studentId)).FirstOrDefault(b => b.Dto.CommitteeId == committeeId);
+        if (entry == null || !entry.Dto.Candidates.Any(c => c.CandidateId == candidateId))
+            return (false, "Invalid committee or candidate for this ballot.");
+
+        // Drafts are only a convenience (the ballot remembers the pick), so they live in memory, not in the database.
+        _cache.Set(DraftKey(studentId, entry.Phase.Id), candidateId, TimeSpan.FromHours(12));
+        return (true, "Saved.");
+    }
+
+    public async Task<SubmitVoteResponseDto> SubmitAsync(long studentId, long classId, long electionId)
+    {
+        if (await _students.IsBlockedAsync(studentId))
+            return new SubmitVoteResponseDto { Success = false, Message = "You are marked absent today, so you can't vote." };
+
+        var st = await LoadStateAsync(electionId, classId);
+        if (st.PhaseName != "Voting")
+            return new SubmitVoteResponseDto { Success = false, Message = "Voting is not open for your class right now." };
+
+        var ballot = await BuildBallotAsync(st, studentId);
+        if (ballot.Count == 0)
+            return new SubmitVoteResponseDto { Success = false, Message = "There is nothing to vote on right now." };
+
+        var phaseIds = ballot.Select(b => b.Phase.Id).ToList();
+        if (await _context.Votes.AnyAsync(v => v.VoterId == studentId && v.PhaseId != null && phaseIds.Contains(v.PhaseId.Value)))
+            return new SubmitVoteResponseDto { Success = false, Message = "You have already submitted your vote." };
+
+        var picks = new List<(Phase phase, long candidateId)>();
+        foreach (var b in ballot)
+        {
+            if (_cache.TryGetValue(DraftKey(studentId, b.Phase.Id), out long cid) &&
+                b.Dto.Candidates.Any(c => c.CandidateId == cid))
+                picks.Add((b.Phase, cid));
+        }
+
+        if (picks.Count != ballot.Count)
+            return new SubmitVoteResponseDto { Success = false, Message = $"Please pick a candidate in all {ballot.Count} committees before submitting." };
+
+        foreach (var (phase, candidateId) in picks)
+        {
+            _context.Votes.Add(new Vote
+            {
+                VoterId = studentId,
+                CandidateId = candidateId,
+                PhaseId = phase.Id,
+                ClassId = classId,
+                CreatedAt = DateTime.UtcNow
+            });
+        }
+        await _context.SaveChangesAsync();
+
+        foreach (var (phase, _) in picks) _cache.Remove(DraftKey(studentId, phase.Id));
+
+        await _hub.Clients.Group("admins").SendAsync("VoteSubmitted", new { classId });
+        return new SubmitVoteResponseDto { Success = true, Message = "Your vote has been submitted." };
+    }
+
+    // ============================================================ admin: overview
+
+    public async Task<List<ClassOverviewDto>> GetClassesOverviewAsync(long electionId)
+    {
+        var classes = await _students.ElectionClassesAsync();
+        var result = new List<ClassOverviewDto>();
+
+        foreach (var cls in classes)
+        {
+            var st = await LoadStateAsync(electionId, cls.Id);
+            var eligible = await _students.EligibleStudentsOfClassAsync(cls.Id);
+            var voters = await VotersAsync(await VotePhaseIdsAsync(st));
+            var voted = eligible.Count(s => voters.Contains(s.Id));
+
+            result.Add(new ClassOverviewDto
+            {
+                ClassId = cls.Id,
+                ClassName = cls.ClassName ?? $"Class {cls.Id}",
+                Phase = st.PhaseName,
+                Stage = st.Stage,
+                StageLabel = Label(st.Stage),
+                StageNumber = NumberOf(st.Stage),
+                TotalStudents = eligible.Count,
+                VotedCount = voted,
+                NotVotedCount = eligible.Count - voted,
+                NominationDeadline = st.StagePhases.Max(p => p.NominationDeadline),
+                VotingDeadline = st.StagePhases.Max(p => p.VotingDeadline)
+            });
+        }
+        return result;
+    }
+
+    public async Task<List<NonVoterDto>> GetNonVotersAsync(long classId, long electionId)
+    {
+        var st = await LoadStateAsync(electionId, classId);
+        var voters = await VotersAsync(await VotePhaseIdsAsync(st));
+        var eligible = await _students.EligibleStudentsOfClassAsync(classId);
+        return eligible
+            .Where(s => !voters.Contains(s.Id))
+            .Select(s => new NonVoterDto { StudentId = s.Id, FullName = s.FullName, Username = s.Email })
+            .ToList();
+    }
+
+    public async Task<TurnoutSummaryDto> GetTurnoutAsync(long electionId)
+    {
+        var summary = new TurnoutSummaryDto();
+        foreach (var cls in await _students.ElectionClassesAsync())
+        {
+            var st = await LoadStateAsync(electionId, cls.Id);
+            var eligible = await _students.EligibleStudentsOfClassAsync(cls.Id);
+            var voters = await VotersAsync(await VotePhaseIdsAsync(st));
+            var voted = eligible.Count(s => voters.Contains(s.Id));
+
+            summary.ByClass.Add(new ClassTurnoutDto
+            {
+                ClassId = cls.Id,
+                ClassName = cls.ClassName ?? $"Class {cls.Id}",
+                VotedCount = voted,
+                NotVotedCount = eligible.Count - voted
+            });
+            summary.TotalStudents += eligible.Count;
+            summary.TotalVoted += voted;
+        }
+        summary.TotalNotVoted = summary.TotalStudents - summary.TotalVoted;
+        return summary;
+    }
+
+    public async Task<List<ClassStudentRowDto>> GetClassStudentsAsync(long classId, long electionId)
+    {
+        var st = await LoadStateAsync(electionId, classId);
+        var cands = await CandidatesAsync(st);
+        var voters = await VotersAsync(await VotePhaseIdsAsync(st));
+        var absent = await _students.AbsentTodayIdsAsync();
+
+        return (await _students.AllStudentsOfClassAsync(classId)).Select(s =>
+        {
+            var cand = cands.FirstOrDefault(c => c.AccountId == s.Id);
+            var blocked = absent.Contains(s.Id);
+            return new ClassStudentRowDto
+            {
+                StudentId = s.Id,
+                FullName = s.FullName,
+                Username = s.Email,
+                HasVoted = voters.Contains(s.Id),
+                NominatedFor = cand == null ? null : st.Lk.CommitteeName(cand.CommitteeId),
+                IsBlocked = blocked,
+                IsActive = s.AccountActive && !blocked
+            };
+        }).ToList();
+    }
+
+    // ============================================================ admin: stage control
+
+    public async Task<(bool success, string message)> AdvanceToVotingAsync(long classId, long electionId, long adminId, DateTime votingDeadline)
+    {
+        var st = await LoadStateAsync(electionId, classId);
+        if (st.Finished) return (false, "This class has already finished its election.");
+        if (st.PhaseName != "Nomination") return (false, "Nomination is not open for this stage.");
+
+        var cands = await CandidatesAsync(st);
+        var needVote = new List<Phase>();
+        var single = new List<Phase>();
+
+        foreach (var id in st.StageIds)
+        {
+            var count = cands.Count(c => c.CommitteeId == id);
+            if (count == 0)
+                return (false, $"Committee '{st.Lk.CommitteeName(id)}' has no candidates yet. Voting cannot open until every committee of this stage has at least one.");
+            if (count > 1) needVote.Add(st.Current[id]); else single.Add(st.Current[id]);
+        }
+
+        if (needVote.Count == 0)
+            return await FinalizeStageAsync(st, false);
+
+        var deadline = DateTime.SpecifyKind(votingDeadline, DateTimeKind.Utc);
+        foreach (var p in needVote)
+        {
+            p.StatusId = st.Lk.VotingId;
+            p.VotingDeadline = deadline;
+            p.VotingEndedAt = null;
+        }
+        foreach (var p in single)
+        {
+            p.StatusId = st.Lk.ClosedId;   // one candidate: wins without a vote
+        }
+        await _context.SaveChangesAsync();
+
+        await _hub.Clients.Group($"class-{classId}").SendAsync("VotingOpened",
+            new { classId, votingDeadline = new DateTimeOffset(deadline) });
+
+        return (true, $"Voting is now open for {Label(st.Stage)}.");
+    }
+
+    public async Task<(bool success, string message)> CloseVotingAsync(long classId, long electionId)
+    {
+        var st = await LoadStateAsync(electionId, classId);
+        var open = st.StagePhases.Where(p => p.StatusId == st.Lk.VotingId).ToList();
+        if (open.Count == 0) return (false, "Voting is not open for this class.");
+
+        foreach (var p in open)
+        {
+            p.StatusId = st.Lk.ClosedId;
+            p.VotingEndedAt = DateTime.UtcNow;
+        }
+        await _context.SaveChangesAsync();
+
+        await _hub.Clients.Group($"class-{classId}").SendAsync("VotingClosed", new { classId });
+        return (true, "Voting paused. Click Announce Winners when you're ready to calculate and reveal results.");
+    }
+
+    public async Task<(bool success, string message)> StartRevoteAsync(long classId, long electionId, int minutes)
+    {
+        if (minutes <= 0) return (false, "Minutes must be greater than 0.");
+
+        var st = await LoadStateAsync(electionId, classId);
+        if (st.Finished || st.PhaseName != "Closed")
+            return (false, "Close the voting first, then you can start a revote for a tie.");
+
+        var cands = await CandidatesAsync(st);
+        var deadline = DateTime.UtcNow.AddMinutes(minutes);
+        var tied = new List<string>();
+
+        foreach (var committeeId in st.StageIds)
+        {
+            var inCommittee = cands.Where(c => c.CommitteeId == committeeId).ToList();
+            if (inCommittee.Count < 2 || inCommittee.Any(c => c.IsWinner)) continue;
+
+            var tally = await AuthoritativeTallyAsync(st, committeeId);
+            var top = TopOf(tally, inCommittee.Select(c => c.Id));
+            if (top.Count < 2) continue;
+
+            var latest = st.Current[committeeId];
+            _context.Phases.Add(new Phase
+            {
+                ElectionId = electionId,
+                ClassId = classId,
+                CommitteeId = committeeId,
+                StatusId = st.Lk.VotingId,
+                RoundNo = latest.RoundNo + 1,
+                VotingDeadline = deadline
+            });
+            tied.Add(st.Lk.CommitteeName(committeeId));
+        }
+
+        if (tied.Count == 0) return (false, "There is no tie to revote.");
+
+        await _context.SaveChangesAsync();
+        await _hub.Clients.Group($"class-{classId}").SendAsync("VotingOpened",
+            new { classId, votingDeadline = new DateTimeOffset(deadline) });
+
+        return (true, $"Revote started for: {string.Join(", ", tied)}.");
+    }
+
+    public async Task<(bool success, string message)> ExtendTimerAsync(long classId, long electionId, int minutes)
+    {
+        if (minutes <= 0) return (false, "Minutes must be greater than 0.");
+
+        var st = await LoadStateAsync(electionId, classId);
+        var now = DateTime.UtcNow;
+
+        if (st.PhaseName == "Nomination")
+        {
+            foreach (var p in st.StagePhases)
+                p.NominationDeadline = (p.NominationDeadline.HasValue && p.NominationDeadline > now ? p.NominationDeadline.Value : now).AddMinutes(minutes);
+        }
+        else
+        {
+            var open = st.StagePhases.Where(p => p.StatusId == st.Lk.VotingId).ToList();
+            if (open.Count == 0) return (false, "There is no running timer to extend.");
+            foreach (var p in open)
+                p.VotingDeadline = (p.VotingDeadline.HasValue && p.VotingDeadline > now ? p.VotingDeadline.Value : now).AddMinutes(minutes);
+        }
+
+        await _context.SaveChangesAsync();
+        return (true, $"Extended by {minutes} minutes.");
+    }
+
+    public async Task<List<CommitteeResultDto>> GetResultsAsync(long classId, long electionId)
+    {
+        var st = await LoadStateAsync(electionId, classId);
+        var cands = await CandidatesAsync(st);
+        var response = new List<CommitteeResultDto>();
+
+        foreach (var committee in st.Lk.AllCommittees)
+        {
+            var inCommittee = cands.Where(c => c.CommitteeId == committee.Id).ToList();
+            if (inCommittee.Count == 0) continue;
+
+            var tally = await AuthoritativeTallyAsync(st, committee.Id);
+            var hasWinner = inCommittee.Any(c => c.IsWinner);
+            var isTie = !hasWinner && inCommittee.Count > 1 && TopOf(tally, inCommittee.Select(c => c.Id)).Count > 1;
+
+            response.Add(new CommitteeResultDto
+            {
+                CommitteeId = committee.Id,
+                CommitteeName = committee.StatusName ?? "?",
+                IsTie = isTie,
+                Candidates = inCommittee.Select(c => new CandidateResultDto
+                {
+                    CandidateId = c.Id,
+                    StudentName = c.Name,
+                    VoteCount = tally.GetValueOrDefault(c.Id),
+                    IsWinner = c.IsWinner
+                }).ToList()
+            });
+        }
+        return response;
+    }
+
+    public async Task<(bool success, string message)> AnnounceAsync(long classId, long electionId)
+    {
+        var st = await LoadStateAsync(electionId, classId);
+        if (st.Finished || st.PhaseName != "Closed")
+            return (false, "You must pause voting (Close Voting) for this class before announcing winners.");
+
+        var cands = await CandidatesAsync(st);
+        var voteNeeded = st.StageIds.Any(id => cands.Count(c => c.CommitteeId == id) > 1);
+        if (voteNeeded)
+        {
+            var eligible = await _students.EligibleStudentsOfClassAsync(classId);
+            var voters = await VotersAsync(await VotePhaseIdsAsync(st));
+            var remaining = eligible.Count(s => !voters.Contains(s.Id));
+            if (remaining > 0)
+                return (false, $"Cannot announce results yet. {remaining} student(s) have not voted.");
+        }
+
+        return await FinalizeStageAsync(st, true);
+    }
+
+    // Decides every committee of the current stage. Returns false while something is still open (tie / no votes).
+    private async Task<(bool success, string message)> FinalizeStageAsync(ClassState st, bool announceFinal)
+    {
+        var cands = await CandidatesAsync(st);
+        var tied = new List<string>();
+        var unresolved = new List<string>();
+
+        foreach (var committeeId in st.StageIds)
+        {
+            var inCommittee = cands.Where(c => c.CommitteeId == committeeId).ToList();
+            if (inCommittee.Count == 0) continue;
+
+            if (inCommittee.Count == 1)
+            {
+                SetWinner(inCommittee, inCommittee[0].Id);
+                continue;
+            }
+
+            var tally = await AuthoritativeTallyAsync(st, committeeId);
+            var top = TopOf(tally, inCommittee.Select(c => c.Id));
+            if (top.Count == 0) { unresolved.Add(st.Lk.CommitteeName(committeeId)); continue; }
+
+            if (top.Count > 1)
+            {
+                SetWinner(inCommittee, null);
+                tied.Add(st.Lk.CommitteeName(committeeId));
+            }
+            else
+            {
+                SetWinner(inCommittee, top[0]);
+            }
+        }
+
+        await _context.SaveChangesAsync();
+
+        if (unresolved.Count > 0)
+            return (false, $"No one has voted yet in: {string.Join(", ", unresolved)}. Extend the timer and try again.");
+
+        if (tied.Count > 0)
+            return (false, $"There's a tie in: {string.Join(", ", tied)}. Start a revote for it, then announce again.");
+
+        var lk = st.Lk;
+
+        if (st.Stage != Committees)
+        {
+            foreach (var p in st.StagePhases) p.StatusId = lk.AnnouncedId;
+            await _context.SaveChangesAsync();
+
+            var message = await NextStageMessageAsync(st, cands);
+            await _hub.Clients.Group($"class-{st.ClassId}").SendAsync("StageChanged",
+                new { classId = st.ClassId, stage = st.Stage == Secretary ? Assistant : Committees });
+            return (true, message);
+        }
+
+        if (!announceFinal)
+        {
+            foreach (var p in st.StagePhases) p.StatusId = lk.ClosedId;
+            await _context.SaveChangesAsync();
+            return (true, "Every committee has a single candidate, so each one wins without a vote. Click Announce Winners to publish the results.");
+        }
+
+        foreach (var p in st.StagePhases)
+        {
+            p.StatusId = lk.AnnouncedId;
+            p.VotingEndedAt ??= DateTime.UtcNow;
+        }
+        await _context.SaveChangesAsync();
+        return (true, "Results announced to students.");
+    }
+
+    private static void SetWinner(List<CandRow> inCommittee, long? winnerCandidateId)
+    {
+        foreach (var c in inCommittee) c.Entity.IsWinner = winnerCandidateId.HasValue && c.Id == winnerCandidateId.Value;
+    }
+
+    private async Task<string> NextStageMessageAsync(ClassState st, List<CandRow> cands)
+    {
+        if (st.Stage == Committees || st.Stage == Assistant)
+            return "Secretary and Assistant Secretary are decided. Nomination for the other committees is now open.";
+
+        var winner = await SecretaryWinnerAsync(st, cands);
+        if (winner?.Gender == null)
+            return $"{winner?.FullName ?? "The Secretary"} is the class Secretary, but their gender could not be read, so Assistant Secretary nomination is open to everyone.";
+
+        var allowed = Opposite(winner.Gender);
+        var eligible = (await _students.EligibleStudentsOfClassAsync(st.ClassId))
+            .Count(s => s.Id != winner.AccountId && _students.GenderOf(s.NationalId) == allowed);
+
+        var message = $"{winner.FullName} is the class Secretary ({ArticleWord(winner.Gender)}). Assistant Secretary nomination is now open to {Word(allowed)} only ({eligible} can nominate).";
+        if (eligible == 0) message += " Nobody of that gender is left to nominate, so check the students' national ids.";
+        return message;
+    }
+
+    // ============================================================ admin: block = absence record
+
+    public async Task<(bool success, string message)> BlockStudentAsync(long classId, long studentId, long adminId, long electionId)
+    {
+        var st = await LoadStateAsync(electionId, classId);
+        var cands = await CandidatesAsync(st);
+        var candidacy = cands.FirstOrDefault(c => c.AccountId == studentId);
+
+        if (candidacy != null)
+        {
+            var hasVotes = await _context.Votes.AnyAsync(v => v.CandidateId == candidacy.Id);
+            if (st.PhaseName != "Nomination" || hasVotes || candidacy.IsWinner)
+                return (false, "This student is a candidate and voting for the class has already started, so marking them absent would change the results.");
+        }
+
+        var (ok, message) = await _students.BlockAsync(classId, studentId, adminId);
+        if (!ok) return (false, message);
+
+        if (candidacy != null)
+        {
+            _context.Candidates.Remove(candidacy.Entity);
+            await _context.SaveChangesAsync();
+            return (true, "Student marked absent and their nomination was cancelled.");
+        }
+        return (true, message);
+    }
+
+    public Task<(bool success, string message)> UnblockStudentAsync(long classId, long studentId, long adminId, long electionId)
+        => _students.UnblockAsync(classId, studentId, adminId);
+
+    // ============================================================ background timer
+
+    public async Task<List<(long classId, DateTime deadline)>> GetVotingDeadlinesAsync(long electionId)
+    {
+        var lk = await _lookups.GetAsync();
+        var rows = await _context.Phases.AsNoTracking()
+            .Where(p => p.ElectionId == electionId && p.ClassId != null
+                        && p.StatusId == lk.VotingId && p.VotingDeadline != null)
+            .Select(p => new { ClassId = p.ClassId!.Value, Deadline = p.VotingDeadline!.Value })
+            .ToListAsync();
+
+        return rows.GroupBy(r => r.ClassId)
+            .Select(g => (g.Key, g.Max(x => x.Deadline)))
+            .ToList();
+    }
+
+    public async Task CloseVotingIfStillOpenAsync(long classId, long electionId, DateTime expectedDeadline)
+    {
+        var st = await LoadStateAsync(electionId, classId);
+        var open = st.StagePhases.Where(p => p.StatusId == st.Lk.VotingId).ToList();
+        if (open.Count == 0) return;
+        var current = open.Where(p => p.VotingDeadline != null).Max(p => p.VotingDeadline);
+        if (current != expectedDeadline) return;     // the admin extended the timer meanwhile
+        await CloseVotingAsync(classId, electionId);
+    }
+}

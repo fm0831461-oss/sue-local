@@ -1,0 +1,339 @@
+import { useEffect, useRef, useState } from 'react';
+import * as signalR from '@microsoft/signalr';
+import client, { HUB_URL } from '../api/client';
+import { useAuth } from '../context/AuthContext';
+import StageStepper from '../components/StageStepper';
+import useAutoRefresh from '../hooks/useAutoRefresh';
+
+export default function VotingPage() {
+  const { auth } = useAuth();
+
+  const [ballot, setBallot] = useState([]);
+  const [openCommittee, setOpenCommittee] = useState(null);
+  const [choices, setChoices] = useState({});
+  const [submitted, setSubmitted] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
+
+  const [warning, setWarning] = useState(null);
+  const [message, setMessage] = useState('');
+
+  const [phase, setPhase] = useState(null);
+  const [votingDeadline, setVotingDeadline] = useState(null);
+  const [timeLeft, setTimeLeft] = useState(null);
+
+  // Which round we should actually be voting in right now. The backend decides
+  // this (Normal/1 the first time, Revote/2 once this student already submitted
+  // Normal/1 and voting is open again - which can only mean a tie revote).
+  const [stage, setStage] = useState(null);
+  const [stageLabel, setStageLabel] = useState('');
+  const [stageNumber, setStageNumber] = useState(1);
+
+  const [roundType, setRoundType] = useState('Normal');
+  const [roundNumber, setRoundNumber] = useState(1);
+
+  const connectionRef = useRef(null);
+  const ballotRef = useRef([]);
+  const loadedKeyRef = useRef('');
+  ballotRef.current = ballot;
+
+  const load = async (rt, rn) => {
+    try {
+      const [ballotRes, submittedRes] = await Promise.all([
+        client.get('/Voting/ballot', { params: { roundType: rt, roundNumber: rn } }),
+        client.get('/Voting/has-submitted', { params: { roundType: rt, roundNumber: rn } }),
+      ]);
+
+      setBallot(ballotRes.data);
+      loadedKeyRef.current = `${rt}|${rn}`;
+    //  console.log('BALLOT DATA:', ballotRes.data);
+
+      setSubmitted(submittedRes.data.submitted);
+
+      const initialChoices = {};
+      ballotRes.data.forEach((c) => {
+        if (c.myDraftCandidateId) initialChoices[c.committeeId] = c.myDraftCandidateId;
+      });
+      setChoices(initialChoices);
+    } catch (err) {
+      setMessage(err.response?.data?.message || 'Could not load voting information.');
+    }
+  };
+
+  // Ask the backend which phase/round applies to this student right now, then load that ballot.
+  const loadStatus = async (silent = false) => {
+    try {
+      const res = await client.get('/Voting/status');
+      setPhase(res.data.phase);
+      setStage(res.data.stage);
+      setStageLabel(res.data.stageLabel);
+      setStageNumber(res.data.stageNumber);
+      // console.log('STATUS DATA:', res.data);
+      setVotingDeadline(res.data.votingDeadline);
+      setRoundType(res.data.roundType);
+      setRoundNumber(res.data.roundNumber);
+      setSubmitted(res.data.hasSubmittedThisRound);
+
+      const key = `${res.data.roundType}|${res.data.roundNumber}`;
+      if (res.data.phase === 'Voting' && !res.data.hasSubmittedThisRound) {
+        // Only (re)load the ballot when it is missing or the step/round changed,
+        // so the background refresh never wipes what the student is choosing.
+        if (ballotRef.current.length === 0 || loadedKeyRef.current !== key) {
+          await load(res.data.roundType, res.data.roundNumber);
+        }
+      } else if (res.data.phase !== 'Voting' && ballotRef.current.length > 0) {
+        setBallot([]);
+        loadedKeyRef.current = '';
+      }
+    } catch (err) {
+      if (!silent) setMessage(err.response?.data?.message || 'Could not load voting status.');
+    }
+  };
+
+  useEffect(() => {
+    loadStatus();
+  }, []);
+
+  // Check the status by itself every 5 seconds (voting opened/closed, next step started, ...).
+  useAutoRefresh(() => loadStatus(true), 5000);
+
+  // Countdown based on the absolute backend deadline.
+  // useEffect(() => {
+  //   if (!votingDeadline || phase !== 'Voting') {
+  //     setTimeLeft(null);
+  //     return;
+  //   }
+
+  //   // const updateCountdown = () => {
+  //   //   const remaining = Math.max(0, new Date(votingDeadline).getTime() - Date.now());
+  //   //   setTimeLeft(remaining);
+  //   //   if (remaining <= 0) {
+  //   //     setPhase('Closed');
+  //   //     setBallot([]);
+  //   //     setWarning('Voting time has ended.');
+  //   //   }
+  //   // };
+    
+
+  //   updateCountdown();
+  //   const timer = setInterval(updateCountdown, 1000);
+  //   return () => clearInterval(timer);
+  // }, [votingDeadline, phase]);
+
+
+
+
+useEffect(() => {
+  if (!votingDeadline || phase !== 'Voting') {
+    setTimeLeft(null);
+    return;
+  }
+
+  let checkingStatus = false;
+
+  const updateCountdown = async () => {
+    const remaining =
+      new Date(votingDeadline).getTime() - Date.now();
+
+    if (remaining <= 0) {
+      setTimeLeft(0);
+
+      if (!checkingStatus) {
+        checkingStatus = true;
+
+        try {
+          await loadStatus();
+        } finally {
+          checkingStatus = false;
+        }
+      }
+
+      return;
+    }
+
+    setTimeLeft(remaining);
+  };
+
+  updateCountdown();
+
+  const timer = setInterval(updateCountdown, 1000);
+
+  return () => clearInterval(timer);
+}, [votingDeadline, phase]);
+
+  const formatTime = (milliseconds) => {
+    const totalSeconds = Math.ceil(milliseconds / 1000);
+    const minutes = Math.floor(totalSeconds / 60);
+    const seconds = totalSeconds % 60;
+    return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+  };
+
+  // SignalR
+  useEffect(() => {
+    if (!auth?.classId || !auth?.token) return;
+
+    const connection = new signalR.HubConnectionBuilder()
+      .withUrl(`${HUB_URL}?access_token=${auth.token}`)
+      .withAutomaticReconnect()
+      .build();
+
+    // Admin opened voting (first round or a revote) - re-ask the backend which round applies.
+    connection.on('VotingOpened', async (data) => {
+      if (data.classId !== auth.classId) return;
+      setWarning(null);
+      setMessage('Voting is now open.');
+      await loadStatus();
+    });
+
+    connection.on('StageChanged', async (data) => {
+      if (data.classId !== auth.classId) return;
+      setWarning(null);
+      setMessage('');
+      setBallot([]);
+      await loadStatus();
+    });
+
+    connection.on('VotingClosingSoon', (data) => {
+      if (data.classId === auth.classId) setWarning(`Voting closes in about ${data.minutesLeft} minutes.`);
+    });
+
+    connection.on('VotingClosingNow', (data) => {
+      if (data.classId === auth.classId) setWarning(`Voting is closing in ${data.graceSeconds} seconds - finish now!`);
+    });
+
+    connection.on('VotingClosed', (data) => {
+      if (data.classId !== auth.classId) return;
+      setPhase('Closed');
+      setVotingDeadline(null);
+      setTimeLeft(null);
+      setBallot([]);
+      setShowConfirm(false);
+      setWarning('Voting has closed.');
+    });
+
+    connection.start().then(() => connection.invoke('JoinClassGroup', auth.classId)).catch(() => {});
+    connectionRef.current = connection;
+
+    return () => { connection.stop(); };
+  }, [auth]);
+
+  const pick = async (committeeId, candidateId) => {
+    if (phase !== 'Voting') return;
+
+    setChoices((prev) => ({ ...prev, [committeeId]: candidateId }));
+    try {
+      await client.put('/Voting/draft', { committeeId, candidateId }, { params: { roundType, roundNumber } });
+    } catch (err) {
+      setMessage(err.response?.data?.message || 'Could not save your choice, please try again.');
+    }
+  };
+
+  const allPicked = ballot.length > 0 && ballot.every((c) => choices[c.committeeId]);
+
+  const confirmSubmit = async () => {
+    try {
+      const res = await client.post('/Voting/submit', null, { params: { roundType, roundNumber } });
+      setMessage(res.data.message);
+      setSubmitted(true);
+      setShowConfirm(false);
+    } catch (err) {
+      setMessage(err.response?.data?.message || 'Something went wrong.');
+      setShowConfirm(false);
+    }
+  };
+
+  if (submitted) {
+    return (
+      <div className="page">
+        <h1>Thank you for voting!</h1>
+        {stage && <StageStepper stage={stage} />}
+        <p>Your vote for <strong>{stageLabel || 'this step'}</strong> has been recorded.{roundType === 'Revote' ? ' (tie-break revote)' : ''}</p>
+        <p>
+          {stage === 'Committees'
+            ? <>See the <a href="/results">final results</a> once they're announced.</>
+            : 'When the administrator announces this step, the next one will open here automatically.'}
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="page">
+      <h1>Vote{stageLabel ? ` - ${stageLabel}` : ''}{roundType === 'Revote' ? ' (Tie-break Revote)' : ''}</h1>
+      {stage && <StageStepper stage={stage} />}
+
+      {warning && <p className="warning-banner">{warning}</p>}
+      {message && <p className="info">{message}</p>}
+
+      {phase === 'Voting' && timeLeft !== null && (
+        <div className="card">
+          <h3>Time remaining</h3>
+          <div style={{ fontSize: '32px', fontWeight: 'bold' }}>{formatTime(timeLeft)}</div>
+        </div>
+      )}
+
+      {phase !== 'Voting' && (
+        <div className="card">
+          <h3>Voting is not open</h3>
+          {phase === 'Nomination'
+            ? <p>Step {stageNumber} ({stageLabel}) is in the nomination phase. <a href="/nominate">Go to nomination</a></p>
+            : <p>Please wait until the administrator opens voting.</p>}
+        </div>
+      )}
+
+      {phase === 'Voting' && ballot.map((committee) => (
+        <div key={committee.committeeId} className="collapsible">
+          <button
+            className="collapsible-header"
+            onClick={() => setOpenCommittee(openCommittee === committee.committeeId ? null : committee.committeeId)}
+          >
+            {committee.committeeName}
+            {choices[committee.committeeId] ? ' \u2713' : ''}
+          </button>
+
+          {openCommittee === committee.committeeId && (
+            <div className="collapsible-body">
+              {committee.candidates.map((cand) => (
+                <label key={cand.candidateId} className="radio-row">
+                  <input
+                    type="radio"
+                    name={`committee-${committee.committeeId}`}
+                    checked={choices[committee.committeeId] === cand.candidateId}
+                    onChange={() => pick(committee.committeeId, cand.candidateId)}
+                  />
+                  {cand.studentName}
+                  {cand.sourceClassName ? ` (${cand.sourceClassName})` : ''}
+                </label>
+              ))}
+            </div>
+          )}
+        </div>
+      ))}
+
+      {phase === 'Voting' && (
+        <button className="primary" disabled={!allPicked || timeLeft === 0} onClick={() => setShowConfirm(true)}>
+          Done
+        </button>
+      )}
+
+      {showConfirm && (
+        <div className="modal-overlay">
+          <div className="modal">
+            <h3>Confirm your vote</h3>
+            <ul>
+              {ballot.map((committee) => {
+                const candidate = committee.candidates.find((c) => c.candidateId === choices[committee.committeeId]);
+                return <li key={committee.committeeId}>{committee.committeeName}: <strong>{candidate?.studentName}</strong></li>;
+              })}
+            </ul>
+            <p>Are you sure? You will not be able to change your vote after this.</p>
+            <div className="modal-actions">
+              <button onClick={() => setShowConfirm(false)}>Cancel</button>
+              <button className="primary" onClick={confirmSubmit}>Yes, submit my vote</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
