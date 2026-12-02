@@ -63,8 +63,8 @@ export default function AdminDashboard() {
       const endpoint = action === 'start' ? '/SuperAdmin/election/start' : '/SuperAdmin/election/reset';
       const res = await client.post(endpoint);
       setActionFeedback({ type: 'success', text: res.data?.message || 'Operation completed successfully.' });
+      // Updating election status toggles adminDataEnabled, which cleanly triggers or clears useAdminData.
       await loadElectionStatus();
-      await reload();
     } catch (err) {
       setActionFeedback({ type: 'error', text: getErrorMessage(err) });
     } finally {
