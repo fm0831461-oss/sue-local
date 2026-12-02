@@ -16,10 +16,7 @@ export default function AdminClassDetail() {
   // Only an Admin looking at their assigned class can view/manage it.
   const canManage = auth?.role === 'Admin' && auth?.adminClassId === classId;
   const isSuper = auth?.role === 'SuperAdmin';
-
-  if (auth?.role === 'Admin' && auth?.adminClassId && auth.adminClassId !== classId) {
-    return <Navigate to={`/admin/class/${auth.adminClassId}`} replace />;
-  }
+  const isWrongClass = auth?.role === 'Admin' && Boolean(auth?.adminClassId) && auth.adminClassId !== classId;
 
   const [results, setResults] = useState([]);
   const [info, setInfo] = useState(null);
@@ -32,6 +29,7 @@ export default function AdminClassDetail() {
   const [showWinnersBadge, setShowWinnersBadge] = useState(false);
 
   const load = useCallback(async () => {
+    if (isWrongClass) return;
     const [resultsRes, classesRes, studentsRes] = await Promise.allSettled([
       client.get(`/Admin/classes/${classId}/results`),
       client.get('/Admin/classes'),
@@ -48,7 +46,7 @@ export default function AdminClassDetail() {
     if (firstRejected) {
       setMessage(getErrorMessage(firstRejected.reason));
     }
-  }, [classId]);
+  }, [classId, isWrongClass]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -64,7 +62,11 @@ export default function AdminClassDetail() {
   };
 
   // Live updates: turnout, results and students refresh by themselves every 5 seconds.
-  useAutoRefresh(refreshAll, 5000);
+  useAutoRefresh(refreshAll, 5000, !isWrongClass);
+
+  if (isWrongClass) {
+    return <Navigate to={`/admin/class/${auth.adminClassId}`} replace />;
+  }
 
   const hasUnresolvedTie = results.some((c) => c.isTie);
 
