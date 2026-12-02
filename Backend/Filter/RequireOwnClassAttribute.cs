@@ -20,16 +20,13 @@ public class RequireOwnClassAttribute : ActionFilterAttribute
         var mine = user.GetAdminClassId();
         if (mine == null)
         {
-            context.Result = new ObjectResult("You are not assigned to a class. Please contact the election admin.") { StatusCode = 403 };
+            context.Result = new ObjectResult(new { message = "You are not assigned to a class. Please contact the election admin." }) { StatusCode = 403 };
             return;
         }
 
         if (mine.Value != classId)
         {
-            context.Result = new ObjectResult("You can only manage your own class.")
-            {
-                StatusCode = 403
-            };
+            context.Result = new ObjectResult(new { message = "You can only manage your own class." }) { StatusCode = 403 };
         }
     }
 }
