@@ -9,6 +9,7 @@ import {
 } from '../api/schoolRound';
 import useAsyncData from '../hooks/useAsyncData';
 import RefreshButton from '../components/RefreshButton';
+import { ConfirmDialog } from '../components/Modal';
 import { minutesLeft } from '../components/adminShared';
 import { SchoolIcon, TrophyIcon, CheckCircleIcon, EyeIcon } from '../components/icons';
 
@@ -20,6 +21,7 @@ export default function SchoolRoundPage() {
   const [picked, setPicked] = useState(null);          // single-position vote
   const [picks, setPicks] = useState({});              // committees vote: committeeId -> candidateId
   const [busy, setBusy] = useState(false);
+  const [confirmState, setConfirmState] = useState(null); // { title, message, confirmLabel, onConfirm }
 
   const run = async (fn) => {
     setBusy(true);
@@ -38,37 +40,50 @@ export default function SchoolRoundPage() {
 
   const nominate = () => {
     const what = data.position === 'Assistant Secretary' ? 'school Assistant Secretary' : 'school Secretary';
-    if (!window.confirm(`Nominate yourself for ${what}?\n\nYou cannot withdraw once you have nominated.`)) return;
-    run(() => nominateSchool());
+    setConfirmState({
+      title: 'Confirm your nomination',
+      message: `Nominate yourself for ${what}?\n\nYou cannot withdraw once you have nominated.`,
+      confirmLabel: 'Yes, nominate me',
+      onConfirm: () => run(() => nominateSchool()),
+    });
   };
 
   const joinCommittee = (committee) => {
-    const ok = window.confirm(
-      `Run for ${committee.committeeName}?\n\nYou can only pick one committee and you cannot change or withdraw afterwards.`
-    );
-    if (!ok) return;
-    run(() => nominateSchoolCommittee(committee.committeeId));
+    setConfirmState({
+      title: 'Confirm committee nomination',
+      message: `Run for ${committee.committeeName}?\n\nYou can only pick one committee and you cannot change or withdraw afterwards.`,
+      confirmLabel: 'Yes, run for this committee',
+      onConfirm: () => run(() => nominateSchoolCommittee(committee.committeeId)),
+    });
   };
 
-  const submitVote = async () => {
+  const submitVote = () => {
     const choice = data.ballot.find((c) => c.candidateId === picked);
     if (!choice) return;
-    const ok = window.confirm(
-      `Vote for ${choice.fullName} (${choice.className}) as school ${data.position}?\n\nYou cannot change your vote.`
-    );
-    if (!ok) return;
-    if (await run(() => voteSchool(picked))) setPicked(null);
+    setConfirmState({
+      title: 'Confirm your vote',
+      message: `Vote for ${choice.fullName} (${choice.className}) as school ${data.position}?\n\nYou cannot change your vote.`,
+      confirmLabel: 'Yes, submit my vote',
+      onConfirm: async () => {
+        if (await run(() => voteSchool(picked))) setPicked(null);
+      },
+    });
   };
 
-  const submitCommitteeVotes = async () => {
+  const submitCommitteeVotes = () => {
     const lines = data.committees.map((c) => {
       const cand = c.candidates.find((x) => x.candidateId === picks[c.committeeId]);
       return `${c.committeeName}: ${cand ? cand.fullName : '—'}`;
     });
-    const ok = window.confirm(`Submit your votes?\n\n${lines.join('\n')}\n\nYou cannot change them afterwards.`);
-    if (!ok) return;
-    const committeePicks = data.committees.map((c) => ({ committeeId: c.committeeId, candidateId: picks[c.committeeId] }));
-    if (await run(() => voteSchoolCommittees(committeePicks))) setPicks({});
+    setConfirmState({
+      title: 'Confirm your votes',
+      message: `Submit your votes?\n\n${lines.join('\n')}\n\nYou cannot change them afterwards.`,
+      confirmLabel: 'Yes, submit my votes',
+      onConfirm: async () => {
+        const committeePicks = data.committees.map((c) => ({ committeeId: c.committeeId, candidateId: picks[c.committeeId] }));
+        if (await run(() => voteSchoolCommittees(committeePicks))) setPicks({});
+      },
+    });
   };
 
   if (error && !data) {
@@ -308,6 +323,20 @@ export default function SchoolRoundPage() {
       {message && <p className="info">{message}</p>}
       {data.message && <p className="error">{data.message}</p>}
       {body}
+
+      <ConfirmDialog
+        open={Boolean(confirmState)}
+        title={confirmState?.title}
+        message={confirmState?.message}
+        confirmLabel={confirmState?.confirmLabel}
+        busy={busy}
+        onCancel={() => setConfirmState(null)}
+        onConfirm={async () => {
+          const action = confirmState?.onConfirm;
+          setConfirmState(null);
+          if (action) await action();
+        }}
+      />
     </div>
   );
 }

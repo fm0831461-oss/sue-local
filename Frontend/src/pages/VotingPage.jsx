@@ -5,6 +5,7 @@ import { HUB_URL, getErrorMessage } from '../api/client';
 import { getBallot, getHasSubmitted, getVotingStatus, saveDraft, submitVote } from '../api/voting';
 import { useAuth } from '../context/AuthContext';
 import StageStepper from '../components/StageStepper';
+import { ConfirmDialog } from '../components/Modal';
 import useAutoRefresh from '../hooks/useAutoRefresh';
 
 export default function VotingPage() {
@@ -346,26 +347,22 @@ export default function VotingPage() {
         </button>
       )}
 
-      {showConfirm && (
-        <div className="modal-overlay">
-          <div className="modal">
-            <h3>Confirm your vote</h3>
-            <ul>
-              {ballot.map((committee) => {
-                const candidate = committee.candidates.find((c) => c.candidateId === choices[committee.committeeId]);
-                return <li key={committee.committeeId}>{committee.committeeName}: <strong>{candidate?.studentName}</strong></li>;
-              })}
-            </ul>
-            <p>Are you sure? You will not be able to change your vote after this.</p>
-            <div className="modal-actions">
-              <button disabled={submitting} onClick={() => setShowConfirm(false)}>Cancel</button>
-              <button className="primary" disabled={submitting} onClick={confirmSubmit}>
-                {submitting ? 'Submitting...' : 'Yes, submit my vote'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        open={showConfirm}
+        title="Confirm your vote"
+        confirmLabel={submitting ? 'Submitting...' : 'Yes, submit my vote'}
+        busy={submitting}
+        onCancel={() => setShowConfirm(false)}
+        onConfirm={confirmSubmit}
+      >
+        <ul>
+          {ballot.map((committee) => {
+            const candidate = committee.candidates.find((c) => c.candidateId === choices[committee.committeeId]);
+            return <li key={committee.committeeId}>{committee.committeeName}: <strong>{candidate?.studentName}</strong></li>;
+          })}
+        </ul>
+        <p>Are you sure? You will not be able to change your vote after this.</p>
+      </ConfirmDialog>
     </div>
   );
 }

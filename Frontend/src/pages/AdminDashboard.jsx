@@ -7,6 +7,7 @@ import { DonutChart, HBars, StackedBar } from '../components/charts';
 import { PHASES, minutesLeft, pct, phaseColor, phaseLabel, useAdminData } from '../components/adminShared';
 import RefreshButton from '../components/RefreshButton';
 import WelcomeCard from '../components/WelcomeCard';
+import { ConfirmDialog } from '../components/Modal';
 import { GraduationIcon, CheckCircleIcon, UserPlusIcon, SchoolIcon, ScaleIcon, ArrowRightIcon } from '../components/icons';
 
 function Kpi({ icon, label, value, hint, tone }) {
@@ -162,31 +163,20 @@ export default function AdminDashboard() {
         </div>
       </section>
 
-      {confirmAction && (
-        <div className="modal-backdrop" role="dialog" aria-modal="true">
-          <div className="modal-card">
-            <h3>{confirmAction === 'start' ? 'Start New Election?' : 'Reset Current Election?'}</h3>
-            <p>
-              {confirmAction === 'start'
-                ? 'This will create a new active election and initialize all class committee phases in the Nomination stage.'
-                : 'This will permanently delete the current election and ALL associated votes, candidates, and phases. This action cannot be undone.'}
-            </p>
-            <div className="modal-actions">
-              <button type="button" onClick={() => setConfirmAction(null)} disabled={busyAction !== null}>
-                Cancel
-              </button>
-              <button
-                type="button"
-                className={confirmAction === 'start' ? 'primary' : 'danger'}
-                onClick={handleConfirmAction}
-                disabled={busyAction !== null}
-              >
-                {confirmAction === 'start' ? 'Confirm Start' : 'Yes, Reset Election'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        open={Boolean(confirmAction)}
+        title={confirmAction === 'start' ? 'Start New Election?' : 'Reset Current Election?'}
+        message={
+          confirmAction === 'start'
+            ? 'This will create a new active election and initialize all class committee phases in the Nomination stage.'
+            : 'This will permanently delete the current election and ALL associated votes, candidates, and phases. This action cannot be undone.'
+        }
+        confirmLabel={confirmAction === 'start' ? 'Confirm Start' : 'Yes, Reset Election'}
+        confirmVariant={confirmAction === 'start' ? 'primary' : 'danger'}
+        busy={busyAction !== null}
+        onCancel={() => setConfirmAction(null)}
+        onConfirm={handleConfirmAction}
+      />
     </>
   ) : null;
 

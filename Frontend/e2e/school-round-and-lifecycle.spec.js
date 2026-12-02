@@ -45,8 +45,12 @@ test.describe('School round, winners, and election lifecycle', () => {
     const consoleErrors = [];
     const pageErrors = [];
     const conflictResponses = [];
+    const nativeDialogs = [];
 
-    page.on('dialog', (dialog) => dialog.accept());
+    page.on('dialog', (dialog) => {
+      nativeDialogs.push(dialog.message());
+      dialog.dismiss();
+    });
     page.on('console', (msg) => {
       if (msg.type() === 'error') consoleErrors.push(msg.text());
     });
@@ -76,6 +80,8 @@ test.describe('School round, winners, and election lifecycle', () => {
     await uiLogin(page, 's1.boy1@sue-test.local', STUDENT_PASS);
     await page.goto('/school-round');
     await page.click('button:has-text("Nominate myself")');
+    await expect(page.locator('.modal h3')).toContainText('Confirm your nomination');
+    await page.click('.modal button:has-text("Yes, nominate me")');
     await expect(page.locator('body')).toContainText('You are a candidate for school Secretary');
 
     // s2.boy1 nominates via API
@@ -95,6 +101,8 @@ test.describe('School round, winners, and election lifecycle', () => {
     await page.goto('/school-round');
     await page.locator('.pick-card', { hasText: 'S1 Boy 1' }).click();
     await page.click('button:has-text("Submit vote")');
+    await expect(page.locator('.modal h3')).toContainText('Confirm your vote');
+    await page.click('.modal button:has-text("Yes, submit my vote")');
     await expect(page.locator('body')).toContainText('Your vote is in. Thank you!');
 
     // SuperAdmin closes Secretary voting and opens Assistant nomination
@@ -102,6 +110,8 @@ test.describe('School round, winners, and election lifecycle', () => {
     await uiLogin(page, 'superadmin@sue-test.local', SUPER_PASS);
     await page.goto('/admin/school-round');
     await page.click('button:has-text("Close voting")');
+    await expect(page.locator('.modal h3')).toContainText('Close voting?');
+    await page.click('.modal button:has-text("Close voting")');
     await expect(page.locator('button:has-text("Open Assistant nomination")')).toBeVisible();
     await page.click('button:has-text("Open Assistant nomination")');
     await expect(page.locator('button:has-text("Open Assistant voting")')).toBeVisible();
@@ -125,6 +135,8 @@ test.describe('School round, winners, and election lifecycle', () => {
 
     // SuperAdmin closes Assistant voting and opens Committees nomination
     await page.click('button:has-text("Close voting")');
+    await expect(page.locator('.modal h3')).toContainText('Close voting?');
+    await page.click('.modal button:has-text("Close voting")');
     await expect(page.locator('button:has-text("Open committees nomination")')).toBeVisible();
     await page.click('button:has-text("Open committees nomination")');
     await expect(page.locator('button:has-text("Fill empty committees automatically")')).toBeVisible();
@@ -151,6 +163,8 @@ test.describe('School round, winners, and election lifecycle', () => {
       }));
       expect((await apiRequest('POST', '/SchoolElection/vote-committees', s1Boy1Token, { picks })).status).toBe(200);
       await page.click('button:has-text("Close voting")');
+      await expect(page.locator('.modal h3')).toContainText('Close voting?');
+      await page.click('.modal button:has-text("Close voting")');
     }
 
     // Announce winners
@@ -183,8 +197,8 @@ test.describe('School round, winners, and election lifecycle', () => {
 
     // Reset election via UI modal -> 0 HTTP 409s and 0 console errors
     await page.click('button:has-text("Reset Election")');
-    await expect(page.locator('.modal-card h3')).toContainText('Reset Current Election?');
-    await page.click('.modal-card button:has-text("Yes, Reset Election")');
+    await expect(page.locator('.modal h3')).toContainText('Reset Current Election?');
+    await page.click('.modal button:has-text("Yes, Reset Election")');
     await expect(page.locator('body')).toContainText('No active election.');
     await expect(page.locator('button:has-text("Start New Election")')).toBeEnabled();
     expect(conflictResponses).toEqual([]);
@@ -203,11 +217,12 @@ test.describe('School round, winners, and election lifecycle', () => {
     await uiLogout(page);
     await uiLogin(page, 'superadmin@sue-test.local', SUPER_PASS);
     await page.click('button:has-text("Start New Election")');
-    await expect(page.locator('.modal-card h3')).toContainText('Start New Election?');
-    await page.click('.modal-card button:has-text("Confirm Start")');
+    await expect(page.locator('.modal h3')).toContainText('Start New Election?');
+    await page.click('.modal button:has-text("Confirm Start")');
     await expect(page.locator('.kpi-grid')).toBeVisible();
     await expect(page.locator('button:has-text("Reset Election")')).toBeEnabled();
 
+    expect(nativeDialogs).toEqual([]);
     expect(conflictResponses).toEqual([]);
     expect(consoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);

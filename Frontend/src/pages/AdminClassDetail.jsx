@@ -15,6 +15,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import RefreshButton from '../components/RefreshButton';
 import StageStepper from '../components/StageStepper';
+import { ConfirmDialog } from '../components/Modal';
 import useAutoRefresh from '../hooks/useAutoRefresh';
 import { minutesLeft, phaseColor, phaseLabel } from '../components/adminShared';
 import { LockIcon, UsersIcon, TrophyIcon, CheckCircleIcon } from '../components/icons';
@@ -39,6 +40,7 @@ export default function AdminClassDetail() {
   const [revoteMinutes, setRevoteMinutes] = useState(15);
   const [showWinnersBadge, setShowWinnersBadge] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [confirmPauseCount, setConfirmPauseCount] = useState(null);
 
   const load = useCallback(async () => {
     if (isWrongClass) return;
@@ -108,15 +110,23 @@ export default function AdminClassDetail() {
     }
   });
 
+  const executeCloseVoting = () => runAction(async () => {
+    try {
+      const res = await closeVotingApi(classId);
+      setMessage(res.message);
+      await load();
+    } catch (err) {
+      setMessage(getErrorMessage(err));
+    }
+  });
+
   // Pauses the timer only - no results are calculated here.
   const closeVoting = () => runAction(async () => {
     try {
       const nonVotersData = await getClassNonVoters(classId);
       if (nonVotersData.length > 0) {
-        const proceed = window.confirm(
-          `${nonVotersData.length} student(s) haven't voted yet. Pause voting anyway?`
-        );
-        if (!proceed) return;
+        setConfirmPauseCount(nonVotersData.length);
+        return;
       }
       const res = await closeVotingApi(classId);
       setMessage(res.message);
@@ -346,6 +356,19 @@ export default function AdminClassDetail() {
           </table>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={confirmPauseCount !== null}
+        title="Pause voting?"
+        message={`${confirmPauseCount} student(s) haven't voted yet. Pause voting anyway?`}
+        confirmLabel="Pause voting"
+        busy={busy}
+        onCancel={() => setConfirmPauseCount(null)}
+        onConfirm={() => {
+          setConfirmPauseCount(null);
+          executeCloseVoting();
+        }}
+      />
     </div>
   );
 }

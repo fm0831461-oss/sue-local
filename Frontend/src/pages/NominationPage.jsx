@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { getErrorMessage } from '../api/client';
 import { getCommittees, getMyNomination, getStage, nominate } from '../api/election';
 import StageStepper from '../components/StageStepper';
+import { ConfirmDialog } from '../components/Modal';
 import useAutoRefresh from '../hooks/useAutoRefresh';
 
 export default function NominationPage() {
@@ -112,22 +113,19 @@ export default function NominationPage() {
         ))}
       </div>
 
-      {confirmTarget && (
-        <div className="modal-overlay">
-          <div className="modal">
-            <h3>Confirm your nomination</h3>
-            <p>
-              You're about to nominate yourself for <strong>{confirmTarget.name}</strong>.
-              This cannot be undone or changed later - you cannot withdraw once nominated.
-            </p>
-            <p>Are you sure?</p>
-            <div className="modal-actions">
-              <button onClick={() => setConfirmTarget(null)}>Cancel</button>
-              <button className="primary" onClick={confirmNominate}>Yes, nominate me</button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        open={Boolean(confirmTarget)}
+        title="Confirm your nomination"
+        confirmLabel="Yes, nominate me"
+        onCancel={() => setConfirmTarget(null)}
+        onConfirm={confirmNominate}
+      >
+        <p>
+          You're about to nominate yourself for <strong>{confirmTarget?.name}</strong>.
+          This cannot be undone or changed later - you cannot withdraw once nominated.
+        </p>
+        <p>Are you sure?</p>
+      </ConfirmDialog>
     </div>
   );
 }

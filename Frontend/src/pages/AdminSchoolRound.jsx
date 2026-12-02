@@ -4,6 +4,7 @@ import { getSchoolRoundAdminStatus, runSchoolRoundAdminAction } from '../api/sch
 import { useAuth } from '../context/AuthContext';
 import useAsyncData from '../hooks/useAsyncData';
 import RefreshButton from '../components/RefreshButton';
+import { ConfirmDialog } from '../components/Modal';
 import { minutesLeft } from '../components/adminShared';
 import { LockIcon, CheckIcon, SchoolIcon, TrophyIcon } from '../components/icons';
 
@@ -68,6 +69,7 @@ export default function AdminSchoolRound() {
   const [message, setMessage] = useState('');
   const [minutes, setMinutes] = useState(30);
   const [revoteMinutes, setRevoteMinutes] = useState(15);
+  const [confirmClose, setConfirmClose] = useState(false);
 
   const act = async (path, params) => {
     try {
@@ -82,8 +84,8 @@ export default function AdminSchoolRound() {
 
   const closeVoting = async () => {
     if (data.notVoted.length > 0) {
-      const ok = window.confirm(`${data.notVoted.length} student(s) haven't voted yet. Close voting anyway?`);
-      if (!ok) return;
+      setConfirmClose(true);
+      return;
     }
     await act('close-voting');
   };
@@ -339,6 +341,18 @@ export default function AdminSchoolRound() {
           </table>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={confirmClose}
+        title="Close voting?"
+        message={`${data.notVoted.length} student(s) haven't voted yet. Close voting anyway?`}
+        confirmLabel="Close voting"
+        onCancel={() => setConfirmClose(false)}
+        onConfirm={async () => {
+          setConfirmClose(false);
+          await act('close-voting');
+        }}
+      />
     </div>
   );
 }
