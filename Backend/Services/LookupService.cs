@@ -1,10 +1,12 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 using SchoolElections.Models;
 
 namespace SchoolElections.Services;
 
-// The committees and the phase statuses are both rows of dbo.Status. This resolves them by name once per request.
+// The committees and the phase statuses are both rows of dbo.Status.
+// Static reference rows (dbo.Status and dbo.Roles) are cached in IMemoryCache with a short absolute TTL.
 public sealed class SueLookups
 {
     public Status Secretary { get; init; } = null!;
@@ -42,22 +44,27 @@ public interface ILookupService
 
 public class LookupService : ILookupService
 {
+    private const string StatusCacheKey = "sue:lookups:statuses";
+    private const string RolesCacheKey = "sue:lookups:roles";
+    private static readonly TimeSpan CacheTtl = TimeSpan.FromMinutes(5);
+
     private readonly AppDbContext _context;
     private readonly SueOptions _opt;
+    private readonly IMemoryCache _cache;
     private readonly ILogger<LookupService> _logger;
-    private SueLookups? _cached;
-    private SueRoles? _roles;
 
-    public LookupService(AppDbContext context, IOptions<SueOptions> options, ILogger<LookupService> logger)
+    public LookupService(AppDbContext context, IOptions<SueOptions> options, IMemoryCache cache, ILogger<LookupService> logger)
     {
         _context = context;
         _opt = options.Value;
+        _cache = cache;
         _logger = logger;
     }
 
     public async Task<SueLookups> GetAsync()
     {
-        if (_cached != null) return _cached;
+        if (_cache.TryGetValue(StatusCacheKey, out SueLookups? cached) && cached != null)
+            return cached;
 
         var all = await _context.Statuses.AsNoTracking().ToListAsync();
 
@@ -83,7 +90,7 @@ public class LookupService : ILookupService
         foreach (var name in _opt.CommitteeNames.Others)
             others.Add(Find(name, "Committee"));
 
-        _cached = new SueLookups
+        var result = new SueLookups
         {
             Secretary = Find(_opt.CommitteeNames.Secretary, "Committee"),
             Assistant = Find(_opt.CommitteeNames.AssistantSecretary, "Committee"),
@@ -93,12 +100,14 @@ public class LookupService : ILookupService
             ClosedId = Find(_opt.StatusNames.Closed, "Status").Id,
             AnnouncedId = Find(_opt.StatusNames.Announced, "Status").Id
         };
-        return _cached;
+        _cache.Set(StatusCacheKey, result, CacheTtl);
+        return result;
     }
 
     public async Task<SueRoles> GetRolesAsync()
     {
-        if (_roles != null) return _roles;
+        if (_cache.TryGetValue(RolesCacheKey, out SueRoles? cached) && cached != null)
+            return cached;
 
         var be = _opt.Roles.BusinessEntity.Trim();
         var rows = (await _context.Roles.AsNoTracking().ToListAsync())
@@ -119,7 +128,8 @@ public class LookupService : ILookupService
             return hit.Id;
         }
 
-        _roles = new SueRoles(Find(_opt.Roles.Student), Find(_opt.Roles.Teacher), Find(_opt.Roles.Admin));
-        return _roles;
+        var result = new SueRoles(Find(_opt.Roles.Student), Find(_opt.Roles.Teacher), Find(_opt.Roles.Admin));
+        _cache.Set(RolesCacheKey, result, CacheTtl);
+        return result;
     }
 }
