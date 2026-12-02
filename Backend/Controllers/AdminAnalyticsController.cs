@@ -30,7 +30,7 @@ public class AdminAnalyticsController : ControllerBase
         _opt = options.Value;
     }
 
-    private sealed record CandCell(long ClassId, long CommitteeId, bool IsWinner);
+    private sealed record CandCell(long CandidateId, long ClassId, long CommitteeId, bool IsWinner);
 
     [HttpGet]
     public async Task<IActionResult> GetAnalytics()
@@ -56,22 +56,72 @@ public class AdminAnalyticsController : ControllerBase
             from c in _context.Candidates.AsNoTracking()
             join p in _context.Phases.AsNoTracking() on c.PhaseId equals p.Id
             where p.ElectionId == electionId && p.ClassId != null && p.CommitteeId != null && c.Status == "Active"
-            select new { ClassId = p.ClassId!.Value, CommitteeId = p.CommitteeId!.Value, c.IsWinner }
-        ).ToListAsync()).Select(x => new CandCell(x.ClassId, x.CommitteeId, x.IsWinner))
+            select new { CandidateId = c.Id, ClassId = p.ClassId!.Value, CommitteeId = p.CommitteeId!.Value, c.IsWinner }
+        ).ToListAsync()).Select(x => new CandCell(x.CandidateId, x.ClassId, x.CommitteeId, x.IsWinner))
             .Where(c => myClass == null || c.ClassId == myClass)
             .ToList();
 
+        var allClassPhases = await _context.Phases.AsNoTracking()
+            .Where(p => p.ElectionId == electionId && p.ClassId != null && p.CommitteeId != null)
+            .ToListAsync();
+
         // latest round of every (class, committee)
-        var latest = (await _context.Phases.AsNoTracking()
-                .Where(p => p.ElectionId == electionId && p.ClassId != null && p.CommitteeId != null)
-                .ToListAsync())
+        var phasesByKey = allClassPhases
             .GroupBy(p => (p.ClassId!.Value, p.CommitteeId!.Value))
-            .ToDictionary(g => g.Key, g => g.OrderByDescending(p => p.RoundNo).First());
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(p => p.RoundNo).ToList());
+        var latest = phasesByKey.ToDictionary(kv => kv.Key, kv => kv.Value[0]);
 
         var counts = cells
             .GroupBy(c => (c.ClassId, c.CommitteeId))
-            .Select(g => new { g.Key.ClassId, g.Key.CommitteeId, Count = g.Count(), Won = g.Any(x => x.IsWinner) })
+            .Select(g => new { g.Key.ClassId, g.Key.CommitteeId, Count = g.Count(), Won = g.Any(x => x.IsWinner), CandIds = g.Select(x => x.CandidateId).ToHashSet() })
             .ToList();
+
+        // Determine actual vote ties for closed, contested committees with no winner yet.
+        var closedContestedKeys = counts
+            .Where(c => c.Count > 1 && !c.Won && latest.TryGetValue((c.ClassId, c.CommitteeId), out var p) && p.StatusId == lk.ClosedId)
+            .Select(c => (c.ClassId, c.CommitteeId))
+            .ToHashSet();
+
+        var tiedKeys = new HashSet<(long ClassId, long CommitteeId)>();
+        if (closedContestedKeys.Count > 0)
+        {
+            var closedPhaseIds = closedContestedKeys
+                .SelectMany(k => phasesByKey[k].Select(p => p.Id))
+                .ToList();
+
+            var voteCounts = await _context.Votes.AsNoTracking()
+                .Where(v => v.PhaseId != null && closedPhaseIds.Contains(v.PhaseId.Value) && v.CandidateId != null)
+                .GroupBy(v => new { PhaseId = v.PhaseId!.Value, CandidateId = v.CandidateId!.Value })
+                .Select(g => new { g.Key.PhaseId, g.Key.CandidateId, Votes = g.Count() })
+                .ToListAsync();
+
+            var votesByPhase = voteCounts
+                .GroupBy(x => x.PhaseId)
+                .ToDictionary(g => g.Key, g => g.ToDictionary(x => x.CandidateId, x => x.Votes));
+
+            foreach (var c in counts)
+            {
+                var key = (c.ClassId, c.CommitteeId);
+                if (!closedContestedKeys.Contains(key)) continue;
+
+                Dictionary<long, int>? tally = null;
+                foreach (var p in phasesByKey[key])
+                {
+                    if (votesByPhase.TryGetValue(p.Id, out var t) && t.Count > 0)
+                    {
+                        tally = t;
+                        break;
+                    }
+                }
+                if (tally == null) continue;
+
+                var scored = c.CandIds.Where(tally.ContainsKey).ToList();
+                if (scored.Count == 0) continue;
+                var max = scored.Max(id => tally[id]);
+                if (scored.Count(id => tally[id] == max) > 1)
+                    tiedKeys.Add(key);
+            }
+        }
 
         var dto = new AdminAnalyticsDto
         {
@@ -86,9 +136,7 @@ public class AdminAnalyticsController : ControllerBase
                 ClassName = cls.ClassName ?? $"Class {cls.Id}",
                 CandidateCount = counts.Where(c => c.ClassId == cls.Id).Sum(c => c.Count),
                 CommitteesFilled = counts.Count(c => c.ClassId == cls.Id),
-                // closed, several candidates, nobody decided yet = waiting for a revote / decision
-                TiedCommittees = counts.Count(c => c.ClassId == cls.Id && c.Count > 1 && !c.Won
-                    && latest.TryGetValue((cls.Id, c.CommitteeId), out var p) && p.StatusId == lk.ClosedId),
+                TiedCommittees = counts.Count(c => c.ClassId == cls.Id && tiedKeys.Contains((cls.Id, c.CommitteeId))),
                 AnnouncedCommittees = committees.Count(cm =>
                     latest.TryGetValue((cls.Id, cm.Id), out var p) && p.StatusId == lk.AnnouncedId)
             }).ToList(),
