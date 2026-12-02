@@ -57,3 +57,9 @@ public class SueConfigException : Exception
 {
     public SueConfigException(string message) : base(message) { }
 }
+
+// Thrown when an operation requires an active election but none exists.
+public class NoActiveElectionException : InvalidOperationException
+{
+    public NoActiveElectionException(string message) : base(message) { }
+}

@@ -44,13 +44,15 @@ public class LookupService : ILookupService
 {
     private readonly AppDbContext _context;
     private readonly SueOptions _opt;
+    private readonly ILogger<LookupService> _logger;
     private SueLookups? _cached;
     private SueRoles? _roles;
 
-    public LookupService(AppDbContext context, IOptions<SueOptions> options)
+    public LookupService(AppDbContext context, IOptions<SueOptions> options, ILogger<LookupService> logger)
     {
         _context = context;
         _opt = options.Value;
+        _logger = logger;
     }
 
     public async Task<SueLookups> GetAsync()
@@ -68,8 +70,12 @@ public class LookupService : ILookupService
                 .ThenBy(s => s.Id)
                 .FirstOrDefault();
             if (hit == null)
-                throw new SueConfigException(
-                    $"{what} '{name}' was not found in dbo.Status. Run Backend/Scripts/seed_sue_lookups.sql or fix the \"Sue\" section in appsettings.json.");
+            {
+                _logger.LogError(
+                    "{LookupType} '{LookupName}' was not found in dbo.Status. Run Backend/Scripts/seed_sue_lookups.sql or fix the Sue section in appsettings.json.",
+                    what, name);
+                throw new SueConfigException("Election configuration is incomplete. Please contact an administrator.");
+            }
             return hit;
         }
 
@@ -104,8 +110,12 @@ public class LookupService : ILookupService
             var hit = rows.FirstOrDefault(r =>
                 string.Equals((r.RoleName ?? "").Trim(), name.Trim(), StringComparison.OrdinalIgnoreCase));
             if (hit == null)
-                throw new SueConfigException(
-                    $"Role '{name}' with BusinessEntity '{be}' was not found in dbo.Roles. Fix the \"Sue:Roles\" section in appsettings.json.");
+            {
+                _logger.LogError(
+                    "Role '{RoleName}' with BusinessEntity '{BusinessEntity}' was not found in dbo.Roles. Fix the Sue:Roles section in appsettings.json.",
+                    name, be);
+                throw new SueConfigException("Election configuration is incomplete. Please contact an administrator.");
+            }
             return hit.Id;
         }
 

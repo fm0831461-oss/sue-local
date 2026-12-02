@@ -143,16 +143,23 @@ builder.Services.AddHostedService<PhaseTimerBackgroundService>();
 
 var app = builder.Build();
 
-// "No active election", "committee X not found in dbo.Status" ... come back as a readable message, not a 500 page.
+// Known domain configuration/lifecycle errors return a safe 409 JSON message; all other errors return a generic 500.
 app.UseExceptionHandler(errorApp => errorApp.Run(async context =>
 {
     var ex = context.Features.Get<IExceptionHandlerFeature>()?.Error;
-    if (ex is InvalidOperationException or SueConfigException)
+    var logger = context.RequestServices.GetRequiredService<ILogger<Program>>();
+
+    if (ex is NoActiveElectionException or SueConfigException)
     {
         context.Response.StatusCode = StatusCodes.Status409Conflict;
         context.Response.ContentType = "application/json";
         await context.Response.WriteAsJsonAsync(new { message = ex.Message });
         return;
+    }
+
+    if (ex != null)
+    {
+        logger.LogError(ex, "Unhandled exception on {Method} {Path}", context.Request.Method, context.Request.Path);
     }
 
     context.Response.StatusCode = StatusCodes.Status500InternalServerError;

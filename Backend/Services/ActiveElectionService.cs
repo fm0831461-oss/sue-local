@@ -13,11 +13,13 @@ public interface IActiveElectionService
 public class ActiveElectionService : IActiveElectionService
 {
     private readonly AppDbContext _context;
+    private readonly ILogger<ActiveElectionService> _logger;
     private long? _cached;
 
-    public ActiveElectionService(AppDbContext context)
+    public ActiveElectionService(AppDbContext context, ILogger<ActiveElectionService> logger)
     {
         _context = context;
+        _logger = logger;
     }
 
     public void InvalidateCache() => _cached = null;
@@ -40,7 +42,10 @@ public class ActiveElectionService : IActiveElectionService
     {
         var id = await GetActiveElectionIdOrNullAsync();
         if (id == null)
-            throw new InvalidOperationException("No active election found. Insert a row in SUE.Election with IsActive = 1.");
+        {
+            _logger.LogWarning("No active election found in SUE.Election (IsActive = 1).");
+            throw new NoActiveElectionException("No active election is currently open.");
+        }
 
         return id.Value;
     }
