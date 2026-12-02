@@ -7,7 +7,7 @@ import {
   uiLogout,
 } from './helpers.js';
 
-const WIDTHS = [375, 768, 1280];
+const WIDTHS = [375, 768, 1024, 1280];
 
 async function checkRoutesAtAllWidths(page, routes) {
   const consoleErrors = [];
@@ -25,15 +25,16 @@ async function checkRoutesAtAllWidths(page, routes) {
       await page.setViewportSize({ width, height: 844 });
       for (const route of routes) {
         await page.goto(route, { waitUntil: 'domcontentloaded' });
-        // Wait for initial loading indicators to clear so populated cards/tables are measured
+        // Wait for initial loading indicators and skeletons to clear so populated cards/tables are measured
         await page.waitForFunction(
           () => {
+            if (document.querySelector('.skeleton')) return false;
             const text = document.body?.innerText || '';
             return !/^Loading(\.\.\.| dashboard\.\.\.| winners\.\.\.)?$/i.test(text.trim());
           },
           { timeout: 10000 },
         );
-        await page.waitForTimeout(250);
+        await page.waitForTimeout(200);
 
         const metrics = await page.evaluate(() => ({
           scrollWidth: document.documentElement.scrollWidth,
@@ -45,7 +46,7 @@ async function checkRoutesAtAllWidths(page, routes) {
       }
     }
 
-    expect(overflows, 'No horizontal overflow at 375/768/1280px').toEqual([]);
+    expect(overflows, 'No horizontal overflow at 375/768/1024/1280px').toEqual([]);
     expect(consoleErrors, 'No console errors across responsive check').toEqual([]);
     expect(pageErrors, 'No uncaught page errors across responsive check').toEqual([]);
   } finally {
@@ -65,11 +66,11 @@ test.describe('Responsive layout and zero console errors', () => {
     }
   });
 
-  test('unauthenticated login page has no overflow or console errors at 375/768/1280', async ({ page }) => {
+  test('unauthenticated login page has no overflow or console errors at 375/768/1024/1280', async ({ page }) => {
     await checkRoutesAtAllWidths(page, ['/login']);
   });
 
-  test('SuperAdmin pages have no overflow or console errors at 375/768/1280', async ({ page }) => {
+  test('SuperAdmin pages have no overflow or console errors at 375/768/1024/1280', async ({ page }) => {
     await uiLogin(page, 'superadmin@sue-test.local', 'SuperTest!123');
     await checkRoutesAtAllWidths(page, [
       '/admin',
@@ -83,7 +84,7 @@ test.describe('Responsive layout and zero console errors', () => {
     await uiLogout(page);
   });
 
-  test('Teacher pages have no overflow or console errors at 375/768/1280', async ({ page }) => {
+  test('Teacher pages have no overflow or console errors at 375/768/1024/1280', async ({ page }) => {
     await uiLogin(page, 'teacher.s1@sue-test.local', 'TeacherTest!123');
     await checkRoutesAtAllWidths(page, [
       '/admin/class/1',
@@ -95,7 +96,7 @@ test.describe('Responsive layout and zero console errors', () => {
     await uiLogout(page);
   });
 
-  test('Student pages have no overflow or console errors at 375/768/1280', async ({ page }) => {
+  test('Student pages have no overflow or console errors at 375/768/1024/1280', async ({ page }) => {
     await uiLogin(page, 's1.boy1@sue-test.local', 'StudentTest!123');
     await checkRoutesAtAllWidths(page, [
       '/nominate',
