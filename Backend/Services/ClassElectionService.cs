@@ -111,13 +111,13 @@ public class ClassElectionService : IClassElectionService
         public List<Phase> StagePhases => StageIds.Select(id => Current[id]).ToList();
     }
 
-    private async Task<ClassState> LoadStateAsync(long electionId, long classId)
+    private async Task<ClassState> LoadStateAsync(long electionId, long classId, bool readOnly = false)
     {
         var lk = await _lookups.GetAsync();
 
-        var all = await _context.Phases
-            .Where(p => p.ElectionId == electionId && p.ClassId == classId)
-            .ToListAsync();
+        var query = _context.Phases.Where(p => p.ElectionId == electionId && p.ClassId == classId);
+        if (readOnly) query = query.AsNoTracking();
+        var all = await query.ToListAsync();
 
         var added = false;
         foreach (var committee in lk.AllCommittees)
@@ -146,7 +146,7 @@ public class ClassElectionService : IClassElectionService
         var classIds = classes.Select(c => c.Id).ToList();
         if (classIds.Count == 0) return new Dictionary<long, ClassState>();
 
-        var allPhases = await _context.Phases
+        var allPhases = await _context.Phases.AsNoTracking()
             .Where(p => p.ElectionId == electionId && p.ClassId != null && classIds.Contains(p.ClassId.Value))
             .ToListAsync();
 
@@ -225,12 +225,13 @@ public class ClassElectionService : IClassElectionService
         public bool IsWinner => Entity.IsWinner;
     }
 
-    private async Task<List<CandRow>> CandidatesAsync(ClassState st)
+    private async Task<List<CandRow>> CandidatesAsync(ClassState st, bool readOnly = false)
     {
         var phaseIds = st.All.Select(p => p.Id).ToList();
-        var rows = await _context.Candidates
-            .Where(c => c.PhaseId != null && phaseIds.Contains(c.PhaseId.Value) && c.Status == "Active")
-            .ToListAsync();
+        var query = _context.Candidates
+            .Where(c => c.PhaseId != null && phaseIds.Contains(c.PhaseId.Value) && c.Status == "Active");
+        if (readOnly) query = query.AsNoTracking();
+        var rows = await query.ToListAsync();
 
         var accIds = rows.Where(r => r.AccountId != null).Select(r => r.AccountId!.Value).Distinct().ToList();
         var names = await _context.Accounts.AsNoTracking()
@@ -357,7 +358,7 @@ public class ClassElectionService : IClassElectionService
 
     public async Task<ClassStageInfoDto> GetStageInfoAsync(long studentId, long classId, long electionId)
     {
-        var st = await LoadStateAsync(electionId, classId);
+        var st = await LoadStateAsync(electionId, classId, readOnly: true);
         var info = new ClassStageInfoDto
         {
             Stage = st.Stage,
@@ -373,7 +374,7 @@ public class ClassElectionService : IClassElectionService
 
         if (st.Stage == Assistant)
         {
-            var cands = await CandidatesAsync(st);
+            var cands = await CandidatesAsync(st, readOnly: true);
             var winner = await SecretaryWinnerAsync(st, cands);
             if (winner != null)
             {
@@ -407,8 +408,8 @@ public class ClassElectionService : IClassElectionService
 
     public async Task<List<CommitteeStatusDto>> GetCommitteesForClassAsync(long classId, long studentId, long electionId)
     {
-        var st = await LoadStateAsync(electionId, classId);
-        var cands = await CandidatesAsync(st);
+        var st = await LoadStateAsync(electionId, classId, readOnly: true);
+        var cands = await CandidatesAsync(st, readOnly: true);
         var mine = cands.FirstOrDefault(c => c.AccountId == studentId)?.CommitteeId;
 
         return st.Lk.AllCommittees
@@ -501,10 +502,10 @@ public class ClassElectionService : IClassElectionService
 
     public async Task<List<ClassWinnerDto>?> GetAnnouncedWinnersAsync(long classId, long electionId)
     {
-        var st = await LoadStateAsync(electionId, classId);
+        var st = await LoadStateAsync(electionId, classId, readOnly: true);
         if (!st.Finished) return null;
 
-        var cands = await CandidatesAsync(st);
+        var cands = await CandidatesAsync(st, readOnly: true);
         return st.Lk.AllCommittees
             .Select(c => new { Committee = c, Winner = cands.FirstOrDefault(x => x.CommitteeId == c.Id && x.IsWinner) })
             .Where(x => x.Winner != null)
@@ -514,8 +515,8 @@ public class ClassElectionService : IClassElectionService
 
     public async Task<MyCompetitorsResponseDto?> GetMyCompetitorsAsync(long studentId, long classId, long electionId)
     {
-        var st = await LoadStateAsync(electionId, classId);
-        var cands = await CandidatesAsync(st);
+        var st = await LoadStateAsync(electionId, classId, readOnly: true);
+        var cands = await CandidatesAsync(st, readOnly: true);
         var mine = cands.FirstOrDefault(c => c.AccountId == studentId);
         if (mine == null) return null;
 
@@ -544,7 +545,7 @@ public class ClassElectionService : IClassElectionService
 
     public async Task<VotingStatusDto?> GetVotingStatusAsync(long studentId, long classId, long electionId)
     {
-        var st = await LoadStateAsync(electionId, classId);
+        var st = await LoadStateAsync(electionId, classId, readOnly: true);
         var voting = st.StagePhases.Where(p => p.StatusId == st.Lk.VotingId).ToList();
         var round = voting.Count > 0 ? voting.Max(p => p.RoundNo ?? 1) : 1;
 
@@ -574,7 +575,7 @@ public class ClassElectionService : IClassElectionService
     }
 
     public async Task<bool> HasSubmittedAsync(long studentId, long classId, long electionId)
-        => await HasSubmittedAsync(await LoadStateAsync(electionId, classId), studentId);
+        => await HasSubmittedAsync(await LoadStateAsync(electionId, classId, readOnly: true), studentId);
 
     private sealed class BallotEntry
     {
@@ -587,7 +588,7 @@ public class ClassElectionService : IClassElectionService
         var result = new List<BallotEntry>();
         if (st.Finished || st.PhaseName != "Voting") return result;
 
-        var cands = await CandidatesAsync(st);
+        var cands = await CandidatesAsync(st, readOnly: true);
 
         foreach (var phase in st.StagePhases.Where(p => p.StatusId == st.Lk.VotingId))
         {
@@ -618,7 +619,7 @@ public class ClassElectionService : IClassElectionService
 
     public async Task<List<BallotCommitteeDto>> GetBallotAsync(long studentId, long classId, long electionId)
     {
-        var st = await LoadStateAsync(electionId, classId);
+        var st = await LoadStateAsync(electionId, classId, readOnly: true);
         return (await BuildBallotAsync(st, studentId)).Select(b => b.Dto).ToList();
     }
 
@@ -627,7 +628,7 @@ public class ClassElectionService : IClassElectionService
         if (await _students.IsBlockedAsync(studentId))
             return (false, "You are marked absent today, so you can't vote.");
 
-        var st = await LoadStateAsync(electionId, classId);
+        var st = await LoadStateAsync(electionId, classId, readOnly: true);
         if (st.PhaseName != "Voting") return (false, "Voting is not open for your class right now.");
 
         var entry = (await BuildBallotAsync(st, studentId)).FirstOrDefault(b => b.Dto.CommitteeId == committeeId);
@@ -776,7 +777,7 @@ public class ClassElectionService : IClassElectionService
 
     public async Task<List<NonVoterDto>> GetNonVotersAsync(long classId, long electionId)
     {
-        var st = await LoadStateAsync(electionId, classId);
+        var st = await LoadStateAsync(electionId, classId, readOnly: true);
         var voters = await VotersAsync(await VotePhaseIdsAsync(st));
         var eligible = await _students.EligibleStudentsOfClassAsync(classId);
         return eligible
@@ -806,8 +807,8 @@ public class ClassElectionService : IClassElectionService
 
     public async Task<List<ClassStudentRowDto>> GetClassStudentsAsync(long classId, long electionId)
     {
-        var st = await LoadStateAsync(electionId, classId);
-        var cands = await CandidatesAsync(st);
+        var st = await LoadStateAsync(electionId, classId, readOnly: true);
+        var cands = await CandidatesAsync(st, readOnly: true);
         var voters = await VotersAsync(await VotePhaseIdsAsync(st));
         var absent = await _students.AbsentTodayIdsAsync();
 
@@ -956,8 +957,8 @@ public class ClassElectionService : IClassElectionService
 
     public async Task<List<CommitteeResultDto>> GetResultsAsync(long classId, long electionId)
     {
-        var st = await LoadStateAsync(electionId, classId);
-        var cands = await CandidatesAsync(st);
+        var st = await LoadStateAsync(electionId, classId, readOnly: true);
+        var cands = await CandidatesAsync(st, readOnly: true);
         var response = new List<CommitteeResultDto>();
 
         foreach (var committee in st.Lk.AllCommittees)

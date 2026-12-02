@@ -112,9 +112,11 @@ public class SchoolElectionService : ISchoolElectionService
             Pool.Where(p => p.StudentId != SecretaryWinnerId && p.StudentId != AssistantWinnerId).ToList();
     }
 
-    private async Task<(Ctx? ctx, string? error)> LoadAsync(long electionId)
+    private async Task<(Ctx? ctx, string? error)> LoadAsync(long electionId, bool readOnly = false)
     {
-        var elec = await _context.Elections.FirstOrDefaultAsync(e => e.Id == electionId);
+        var elecQuery = _context.Elections.Where(e => e.Id == electionId);
+        if (readOnly) elecQuery = elecQuery.AsNoTracking();
+        var elec = await elecQuery.FirstOrDefaultAsync();
         if (elec == null) return (null, "The election was not found.");
 
         SueLookups lk;
@@ -123,13 +125,17 @@ public class SchoolElectionService : ISchoolElectionService
 
         var ctx = new Ctx { Elec = elec, Lk = lk };
         ctx.Pool = await GetPoolAsync(electionId, lk);
-        ctx.Phases = await _context.Phases.Where(p => p.ElectionId == electionId && p.ClassId == null).ToListAsync();
+
+        var phasesQuery = _context.Phases.Where(p => p.ElectionId == electionId && p.ClassId == null);
+        if (readOnly) phasesQuery = phasesQuery.AsNoTracking();
+        ctx.Phases = await phasesQuery.ToListAsync();
 
         var phaseIds = ctx.Phases.Where(p => p.RoundNo == 1).ToDictionary(p => p.Id, p => p.CommitteeId ?? 0);
         var phaseIdList = phaseIds.Keys.ToList();
-        var cands = await _context.Candidates
-            .Where(c => c.PhaseId != null && phaseIdList.Contains(c.PhaseId.Value) && c.Status == "Active")
-            .ToListAsync();
+        var candsQuery = _context.Candidates
+            .Where(c => c.PhaseId != null && phaseIdList.Contains(c.PhaseId.Value) && c.Status == "Active");
+        if (readOnly) candsQuery = candsQuery.AsNoTracking();
+        var cands = await candsQuery.ToListAsync();
         ctx.Cands = cands.Select(c => new SchoolCand { Entity = c, CommitteeId = phaseIds[c.PhaseId!.Value] }).ToList();
         return (ctx, null);
     }
@@ -412,7 +418,7 @@ public class SchoolElectionService : ISchoolElectionService
     public async Task<SchoolRoundMeDto> GetMyStatusAsync(long studentId, long electionId)
     {
         var dto = new SchoolRoundMeDto();
-        var (ctx, error) = await LoadAsync(electionId);
+        var (ctx, error) = await LoadAsync(electionId, readOnly: true);
         if (ctx == null) { dto.Message = error; return dto; }
 
         var stage = ctx.Stage;
@@ -675,7 +681,7 @@ public class SchoolElectionService : ISchoolElectionService
     public async Task<SchoolRoundAdminStatusDto> GetAdminStatusAsync(long electionId)
     {
         var dto = new SchoolRoundAdminStatusDto();
-        var (ctx, error) = await LoadAsync(electionId);
+        var (ctx, error) = await LoadAsync(electionId, readOnly: true);
         if (ctx == null) { dto.Message = error; return dto; }
 
         var stage = ctx.Stage;
