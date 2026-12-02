@@ -55,28 +55,51 @@
 // }
 
 
-import { useEffect, useState } from 'react';
-import client from '../api/client';
+import { useCallback, useEffect, useState } from 'react';
+import client, { getErrorMessage } from '../api/client';
 import useAutoRefresh from '../hooks/useAutoRefresh';
+import RefreshButton from '../components/RefreshButton';
 import { SparklesIcon, UsersIcon, TrophyIcon } from '../components/icons';
 
 export default function WinnersPage() {
   const [announced, setAnnounced] = useState(false);
   const [winners, setWinners] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
-  const loadResults = () => client.get('/Election/results').then((res) => {
-    setAnnounced(res.data.announced);
-    setWinners(res.data.winners || []);
-    setLoading(false);
-  });
+  const loadResults = useCallback(async () => {
+    try {
+      const res = await client.get('/Election/results');
+      setAnnounced(Boolean(res.data.announced));
+      setWinners(res.data.winners || []);
+      setError('');
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
-  useEffect(() => { loadResults(); }, []);
+  useEffect(() => { loadResults(); }, [loadResults]);
 
   // Waiting for the announcement: check again every 5 seconds until the winners appear.
-  useAutoRefresh(loadResults, 5000, !announced);
+  useAutoRefresh(loadResults, 5000, !announced && !error);
 
-  if (loading) return <p>Loading...</p>;
+  if (loading) return <div className="page"><p className="muted">Loading...</p></div>;
+
+  if (error) {
+    return (
+      <div className="page">
+        <div className="admin-page-head">
+          <h1>Results</h1>
+          <RefreshButton onRefresh={loadResults} />
+        </div>
+        <div className="card">
+          <p className="error">{error}</p>
+        </div>
+      </div>
+    );
+  }
 
   if (!announced) {
     return (
