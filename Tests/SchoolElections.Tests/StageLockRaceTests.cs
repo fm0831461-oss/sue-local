@@ -119,4 +119,62 @@ public class StageLockRaceTests
         var phase = await db.Phases.AsNoTracking().SingleAsync(p => p.Id == vote.PhaseId);
         Assert.NotNull(phase.VotingEndedAt);
     }
+    [TestDbFact]
+    public async Task AssignRemaining_WhileStudentNominatesForACommittee_NeverNominatesTheSameStudentTwice()
+    {
+        await _factory.ResetAndStartElectionAsync();
+        var interceptor = new CandidateInsertDelayInterceptor();
+        await using var race = RaceTestFactory.Create(_factory, interceptor);
+
+        async Task<HttpClient> As(string user, string password = "StudentTest!123") =>
+            TestWebAppFactory.CreateAuthedClient(race, await _factory.LoginTokenAsync($"{user}@sue-test.local", password));
+
+        var sup = await As("superadmin", "SuperTest!123");
+
+        // Every class gets an unopposed boy Secretary and girl Assistant: a school pool of 4 boys and 4 girls.
+        foreach (var c in new[] { 1, 2, 3, 4 })
+        {
+            var teacher = await As($"teacher.s{c}", "TeacherTest!123");
+            Assert.Equal(HttpStatusCode.OK, (await (await As($"s{c}.boy1")).PostAsJsonAsync("/api/Election/nominate", new { committeeId = 101 })).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await teacher.PostAsync($"/api/Admin/classes/{c}/advance-to-voting?minutes=30", null)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await (await As($"s{c}.girl1")).PostAsJsonAsync("/api/Election/nominate", new { committeeId = 102 })).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await teacher.PostAsync($"/api/Admin/classes/{c}/advance-to-voting?minutes=30", null)).StatusCode);
+        }
+
+        // School Secretary and Assistant are decided unopposed (s1.boy1, s1.girl1): 6 losers for 5 committees.
+        Assert.Equal(HttpStatusCode.OK, (await sup.PostAsync("/api/SchoolElection/admin/start-nomination?minutes=30", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await (await As("s1.boy1")).PostAsync("/api/SchoolElection/nominate", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await sup.PostAsync("/api/SchoolElection/admin/open-secretary-voting?minutes=30", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await sup.PostAsync("/api/SchoolElection/admin/open-assistant-nomination?minutes=30", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await (await As("s1.girl1")).PostAsync("/api/SchoolElection/nominate", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await sup.PostAsync("/api/SchoolElection/admin/open-assistant-voting?minutes=30", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await sup.PostAsync("/api/SchoolElection/admin/open-committees-nomination?minutes=30", null)).StatusCode);
+
+        // Five losers pick 103..106; only s4.girl1 is left and only committee 107 is empty.
+        var picks = new (string user, int committee)[] { ("s2.boy1", 103), ("s3.boy1", 104), ("s4.boy1", 105), ("s2.girl1", 106), ("s3.girl1", 103) };
+        foreach (var (user, committee) in picks)
+            Assert.Equal(HttpStatusCode.OK, (await (await As(user)).PostAsJsonAsync("/api/SchoolElection/nominate-committee", new { committeeId = committee })).StatusCode);
+
+        // s4.girl1 nominates for 104 (held in flight) while the SuperAdmin fills the empty committees.
+        var lastStudent = await As("s4.girl1");
+        interceptor.Arm();
+        var nominateTask = lastStudent.PostAsJsonAsync("/api/SchoolElection/nominate-committee", new { committeeId = 104 });
+        await interceptor.Reached.WaitAsync(TimeSpan.FromSeconds(10));
+        var assignTask = sup.PostAsync("/api/SchoolElection/admin/assign-remaining", null);
+
+        using var nominateResp = await nominateTask;
+        using var assignResp = await assignTask;
+        Assert.Equal(HttpStatusCode.OK, nominateResp.StatusCode);
+
+        using var scope = race.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var schoolCommitteeCandidacies = await (
+            from cand in db.Candidates.AsNoTracking()
+            join p in db.Phases.AsNoTracking() on cand.PhaseId equals p.Id
+            where p.ClassId == null && p.CommitteeId >= 103 && cand.Status == "Active"
+            select cand.AccountId).ToListAsync();
+        var duplicates = schoolCommitteeCandidacies.GroupBy(a => a).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
+        Assert.True(duplicates.Count == 0, $"Nominated for more than one school committee: {string.Join(", ", duplicates)}");
+        Assert.Equal(HttpStatusCode.BadRequest, assignResp.StatusCode);   // nobody is left for committee 107
+    }
 }

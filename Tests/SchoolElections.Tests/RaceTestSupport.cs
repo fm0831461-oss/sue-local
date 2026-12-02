@@ -10,16 +10,23 @@ using System.Data.Common;
 
 namespace SchoolElections.Tests;
 
-// Holds the next INSERT into SUE.Vote open for a fixed time (inside the submitting transaction), so a test can
-// deterministically run an admin action while a vote is "in flight" between its checks and its commit.
-public sealed class VoteInsertDelayInterceptor : DbCommandInterceptor
+// Holds the next INSERT into the given SUE table open for a fixed time (inside the submitting transaction), so a
+// test can deterministically run an admin action while a vote / nomination is "in flight" between its checks and
+// its commit.
+public class InsertDelayInterceptor : DbCommandInterceptor
 {
+    private readonly string _table;
     private int _armed;
     private TaskCompletionSource _reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    public InsertDelayInterceptor(string table)
+    {
+        _table = $"[SUE].[{table}]";
+    }
+
     public TimeSpan Delay { get; set; } = TimeSpan.FromMilliseconds(1500);
 
-    // Completes when an armed vote INSERT has been reached (and is now being held).
+    // Completes when an armed INSERT has been reached (and is now being held).
     public Task Reached => _reached.Task;
 
     public void Arm()
@@ -28,14 +35,14 @@ public sealed class VoteInsertDelayInterceptor : DbCommandInterceptor
         Interlocked.Exchange(ref _armed, 1);
     }
 
-    private static bool IsVoteInsert(DbCommand command) =>
-        command.CommandText.Contains("[SUE].[Vote]", StringComparison.OrdinalIgnoreCase) &&
+    private bool IsTargetInsert(DbCommand command) =>
+        command.CommandText.Contains(_table, StringComparison.OrdinalIgnoreCase) &&
         (command.CommandText.Contains("INSERT", StringComparison.OrdinalIgnoreCase) ||
          command.CommandText.Contains("MERGE", StringComparison.OrdinalIgnoreCase));
 
     private async Task HoldIfArmedAsync(DbCommand command, CancellationToken ct)
     {
-        if (!IsVoteInsert(command) || Interlocked.CompareExchange(ref _armed, 0, 1) != 1) return;
+        if (!IsTargetInsert(command) || Interlocked.CompareExchange(ref _armed, 0, 1) != 1) return;
         _reached.TrySetResult();
         await Task.Delay(Delay, ct);
     }
@@ -53,6 +60,16 @@ public sealed class VoteInsertDelayInterceptor : DbCommandInterceptor
         await HoldIfArmedAsync(command, cancellationToken);
         return result;
     }
+}
+
+public sealed class VoteInsertDelayInterceptor : InsertDelayInterceptor
+{
+    public VoteInsertDelayInterceptor() : base("Vote") { }
+}
+
+public sealed class CandidateInsertDelayInterceptor : InsertDelayInterceptor
+{
+    public CandidateInsertDelayInterceptor() : base("Candidate") { }
 }
 
 public static class RaceTestFactory

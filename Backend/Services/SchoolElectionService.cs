@@ -910,6 +910,21 @@ public class SchoolElectionService : ISchoolElectionService
 
     public async Task<(bool success, string message)> AssignRemainingAsync(long electionId)
     {
+        // Same locks (and order) as a student nomination: otherwise a student could nominate for one committee
+        // while this assigns them to another, leaving them nominated twice.
+        await using var tx = await _context.Database.BeginTransactionAsync();
+        await using var stageLock = await _locks.AcquireTransactionLockAsync(StageLockKey(electionId), mode: DbLockMode.Shared);
+        if (stageLock == null) return (false, "The school round is busy right now. Please try again in a moment.");
+        await using var appLock = await _locks.AcquireTransactionLockAsync($"sue:nominate:school:{electionId}");
+        if (appLock == null) return (false, "The school round is busy right now. Please try again in a moment.");
+
+        var result = await AssignRemainingCoreAsync(electionId);
+        await tx.CommitAsync();
+        return result;
+    }
+
+    private async Task<(bool success, string message)> AssignRemainingCoreAsync(long electionId)
+    {
         var (ctx, error) = await LoadAsync(electionId);
         if (ctx == null) return (false, error!);
         if (ctx.Stage != CommitteesNomination) return (false, "The committees nomination is not open.");
