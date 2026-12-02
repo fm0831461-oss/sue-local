@@ -18,9 +18,11 @@ export default function VotingPage() {
   const [ballot, setBallot] = useState([]);
   const [openCommittee, setOpenCommittee] = useState(null);
   const [choices, setChoices] = useState({});
+  // The choice the server has confirmed for each committee. Done / confirm stay disabled until every
+  // displayed choice is acknowledged, so the recorded vote always matches what the student sees.
+  const [ackedChoices, setAckedChoices] = useState({});
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [savingDrafts, setSavingDrafts] = useState(0);
   const [showConfirm, setShowConfirm] = useState(false);
 
   const [warning, setWarning] = useState(null);
@@ -43,6 +45,12 @@ export default function VotingPage() {
   const connectionRef = useRef(null);
   const ballotRef = useRef([]);
   const choicesRef = useRef({});
+  const ackedRef = useRef({});
+  // Per committee: the latest wanted candidate and whether a draft write is in flight. Writes for one
+  // committee are sent one at a time, and only the latest pick is sent next.
+  const draftQueueRef = useRef({});
+  // Bumped whenever the ballot is (re)loaded, so draft responses for an older ballot are ignored.
+  const draftGenRef = useRef(0);
   const loadedKeyRef = useRef('');
   const loadStatusRef = useRef(null);
   ballotRef.current = ballot;
@@ -64,6 +72,10 @@ export default function VotingPage() {
       ballotData.forEach((c) => {
         if (c.myDraftCandidateId) initialChoices[c.committeeId] = c.myDraftCandidateId;
       });
+      draftGenRef.current += 1;
+      draftQueueRef.current = {};
+      ackedRef.current = initialChoices;
+      setAckedChoices(initialChoices);
       setChoices(initialChoices);
     } catch (err) {
       setMessage(getErrorMessage(err) || 'Could not load voting information.');
@@ -234,34 +246,63 @@ export default function VotingPage() {
     };
   }, [auth?.classId, auth?.token]);
 
-  const pick = async (committeeId, candidateId) => {
-    if (phase !== 'Voting' || submitting) return;
+  const setAcked = (committeeId, candidateId) => {
+    ackedRef.current = { ...ackedRef.current, [committeeId]: candidateId };
+    setAckedChoices(ackedRef.current);
+  };
 
-    const previousChoice = choicesRef.current[committeeId];
-    setChoices((prev) => ({ ...prev, [committeeId]: candidateId }));
-    setSavingDrafts((n) => n + 1);
+  // Sends the latest pick of one committee, one request at a time, until the server holds what is shown.
+  const flushDraft = async (committeeId, rt, rn) => {
+    const gen = draftGenRef.current;
+    const queue = draftQueueRef.current[committeeId];
+    if (!queue || queue.inFlight) return;
+    queue.inFlight = true;
     try {
-      await saveDraft(committeeId, candidateId, roundType, roundNumber);
-      setMessage('');
-    } catch (err) {
-      setChoices((prev) => {
-        // Only roll back if this failed request is still the latest selection for this committee.
-        if (prev[committeeId] !== candidateId) return prev;
-        const next = { ...prev };
-        if (previousChoice === undefined) delete next[committeeId];
-        else next[committeeId] = previousChoice;
-        return next;
-      });
-      toast.error(getErrorMessage(err) || 'Could not save your choice, please try again.');
+      while (draftGenRef.current === gen && queue.wanted !== ackedRef.current[committeeId]) {
+        const sending = queue.wanted;
+        try {
+          await saveDraft(committeeId, sending, rt, rn);
+          if (draftGenRef.current !== gen) return;
+          setAcked(committeeId, sending);
+          setMessage('');
+        } catch (err) {
+          if (draftGenRef.current !== gen) return;
+          if (queue.wanted === sending) {
+            // The latest pick failed: show what the server still holds again.
+            const acked = ackedRef.current[committeeId];
+            queue.wanted = acked;
+            setChoices((prev) => {
+              const next = { ...prev };
+              if (acked === undefined) delete next[committeeId];
+              else next[committeeId] = acked;
+              return next;
+            });
+            toastRef.current?.error(getErrorMessage(err) || 'Could not save your choice, please try again.');
+          }
+          // Otherwise a newer pick is waiting: the loop sends it next.
+        }
+      }
     } finally {
-      setSavingDrafts((n) => Math.max(0, n - 1));
+      queue.inFlight = false;
     }
   };
 
+  const pick = (committeeId, candidateId) => {
+    if (phase !== 'Voting' || submitting) return;
+
+    setChoices((prev) => ({ ...prev, [committeeId]: candidateId }));
+    const queue = draftQueueRef.current[committeeId] || { wanted: undefined, inFlight: false };
+    queue.wanted = candidateId;
+    draftQueueRef.current[committeeId] = queue;
+    flushDraft(committeeId, roundType, roundNumber);
+  };
+
   const allPicked = ballot.length > 0 && ballot.every((c) => choices[c.committeeId]);
+  const allSaved = ballot.every((c) => choices[c.committeeId] === ackedChoices[c.committeeId]);
 
   const confirmSubmit = async () => {
-    if (submitting || savingDrafts > 0) return;
+    const savedNow = ballotRef.current.every((c) => choicesRef.current[c.committeeId] === ackedRef.current[c.committeeId]);
+    if (submitting || !savedNow) return;
     setSubmitting(true);
     try {
       const res = await submitVote(roundType, roundNumber);
@@ -346,7 +387,7 @@ export default function VotingPage() {
       ))}
 
       {phase === 'Voting' && (
-        <button className="primary" disabled={!allPicked || submitting || savingDrafts > 0} onClick={() => setShowConfirm(true)}>
+        <button className="primary" disabled={!allPicked || !allSaved || submitting} onClick={() => setShowConfirm(true)}>
           Done
         </button>
       )}
