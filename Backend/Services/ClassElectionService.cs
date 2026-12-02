@@ -423,6 +423,9 @@ public class ClassElectionService : IClassElectionService
             return (false, "You are marked absent today, so you can't nominate.");
 
         await using var tx = await _context.Database.BeginTransactionAsync();
+        await using var stageLock = await _locks.AcquireTransactionLockAsync(StageLockKey(electionId, classId), mode: DbLockMode.Shared);
+        if (stageLock == null)
+            return (false, "Could not process your nomination right now. Please try again.");
         await using var appLock = await _locks.AcquireTransactionLockAsync($"sue:nominate:class:{electionId}:{classId}");
         if (appLock == null)
             return (false, "Could not process your nomination right now. Please try again.");
@@ -618,6 +621,9 @@ public class ClassElectionService : IClassElectionService
 
         await using (var tx = await _context.Database.BeginTransactionAsync())
         {
+            await using var stageLock = await _locks.AcquireTransactionLockAsync(StageLockKey(electionId, classId), mode: DbLockMode.Shared);
+            if (stageLock == null)
+                return new SubmitVoteResponseDto { Success = false, Message = "Could not process your vote right now. Please try again." };
             await using var appLock = await _locks.AcquireTransactionLockAsync($"sue:vote:class:{electionId}:{classId}:{studentId}");
             if (appLock == null)
                 return new SubmitVoteResponseDto { Success = false, Message = "Could not process your vote right now. Please try again." };
@@ -800,7 +806,55 @@ public class ClassElectionService : IClassElectionService
 
     // ============================================================ admin: stage control
 
-    public async Task<(bool success, string message)> AdvanceToVotingAsync(long classId, long electionId, long adminId, DateTime votingDeadline)
+    // One lock per (election, class) guards the class stage. Student submissions (nominations, votes) take it SHARED,
+    // stage changes (open / close / revote / extend / announce, and the timer auto-close) take it EXCLUSIVE.
+    // Both are held until commit and the state is loaded only after the lock is held, so a vote can never be
+    // accepted after the voting was closed or the winners were calculated.
+    // Lock order: stage lock first, then the finer-grained nomination / voter locks.
+    private static string StageLockKey(long electionId, long classId) => $"sue:stage:class:{electionId}:{classId}";
+
+    private readonly List<(string group, string method, object payload)> _pendingNotifications = new();
+
+    private void QueueNotify(string group, string method, object payload) => _pendingNotifications.Add((group, method, payload));
+
+    private async Task<(bool success, string message)> WithStageLockAsync(long electionId, long classId, Func<Task<(bool success, string message)>> action)
+    {
+        _pendingNotifications.Clear();
+        (bool success, string message) result;
+        await using (var tx = await _context.Database.BeginTransactionAsync())
+        {
+            await using var stageLock = await _locks.AcquireTransactionLockAsync(StageLockKey(electionId, classId), mode: DbLockMode.Exclusive);
+            if (stageLock == null) return (false, "This class is busy right now. Please try again in a moment.");
+
+            result = await action();
+            // Commit failed outcomes too: some of them persist partial state on purpose (e.g. clearing winners on a tie).
+            await tx.CommitAsync();
+        }
+
+        // Tell the clients only after the change is committed, so their refetch sees it.
+        var notifications = _pendingNotifications.ToList();
+        _pendingNotifications.Clear();
+        foreach (var (group, method, payload) in notifications)
+            await _hub.Clients.Group(group).SendAsync(method, payload);
+        return result;
+    }
+
+    public Task<(bool success, string message)> AdvanceToVotingAsync(long classId, long electionId, long adminId, DateTime votingDeadline)
+        => WithStageLockAsync(electionId, classId, () => AdvanceToVotingCoreAsync(classId, electionId, adminId, votingDeadline));
+    public Task<(bool success, string message)> CloseVotingAsync(long classId, long electionId)
+        => WithStageLockAsync(electionId, classId, () => CloseVotingCoreAsync(classId, electionId));
+    public Task<(bool success, string message)> StartRevoteAsync(long classId, long electionId, int minutes)
+        => minutes <= 0
+            ? Task.FromResult((false, "Minutes must be greater than 0."))
+            : WithStageLockAsync(electionId, classId, () => StartRevoteCoreAsync(classId, electionId, minutes));
+    public Task<(bool success, string message)> ExtendTimerAsync(long classId, long electionId, int minutes)
+        => minutes <= 0
+            ? Task.FromResult((false, "Minutes must be greater than 0."))
+            : WithStageLockAsync(electionId, classId, () => ExtendTimerCoreAsync(classId, electionId, minutes));
+    public Task<(bool success, string message)> AnnounceAsync(long classId, long electionId)
+        => WithStageLockAsync(electionId, classId, () => AnnounceCoreAsync(classId, electionId));
+
+    private async Task<(bool success, string message)> AdvanceToVotingCoreAsync(long classId, long electionId, long adminId, DateTime votingDeadline)
     {
         var st = await LoadStateAsync(electionId, classId);
         if (st.Finished) return (false, "This class has already finished its election.");
@@ -834,13 +888,12 @@ public class ClassElectionService : IClassElectionService
         }
         await _context.SaveChangesAsync();
 
-        await _hub.Clients.Group($"class-{classId}").SendAsync("VotingOpened",
-            new { classId, votingDeadline = new DateTimeOffset(deadline) });
+        QueueNotify($"class-{classId}", "VotingOpened", new { classId, votingDeadline = new DateTimeOffset(deadline) });
 
         return (true, $"Voting is now open for {Label(st.Stage)}.");
     }
 
-    public async Task<(bool success, string message)> CloseVotingAsync(long classId, long electionId)
+    private async Task<(bool success, string message)> CloseVotingCoreAsync(long classId, long electionId)
     {
         var st = await LoadStateAsync(electionId, classId);
         var open = st.StagePhases.Where(p => p.StatusId == st.Lk.VotingId).ToList();
@@ -853,11 +906,11 @@ public class ClassElectionService : IClassElectionService
         }
         await _context.SaveChangesAsync();
 
-        await _hub.Clients.Group($"class-{classId}").SendAsync("VotingClosed", new { classId });
+        QueueNotify($"class-{classId}", "VotingClosed", new { classId });
         return (true, "Voting paused. Click Announce Winners when you're ready to calculate and reveal results.");
     }
 
-    public async Task<(bool success, string message)> StartRevoteAsync(long classId, long electionId, int minutes)
+    private async Task<(bool success, string message)> StartRevoteCoreAsync(long classId, long electionId, int minutes)
     {
         if (minutes <= 0) return (false, "Minutes must be greater than 0.");
 
@@ -894,13 +947,12 @@ public class ClassElectionService : IClassElectionService
         if (tied.Count == 0) return (false, "There is no tie to revote.");
 
         await _context.SaveChangesAsync();
-        await _hub.Clients.Group($"class-{classId}").SendAsync("VotingOpened",
-            new { classId, votingDeadline = new DateTimeOffset(deadline) });
+        QueueNotify($"class-{classId}", "VotingOpened", new { classId, votingDeadline = new DateTimeOffset(deadline) });
 
         return (true, $"Revote started for: {string.Join(", ", tied)}.");
     }
 
-    public async Task<(bool success, string message)> ExtendTimerAsync(long classId, long electionId, int minutes)
+    private async Task<(bool success, string message)> ExtendTimerCoreAsync(long classId, long electionId, int minutes)
     {
         if (minutes <= 0) return (false, "Minutes must be greater than 0.");
 
@@ -956,7 +1008,7 @@ public class ClassElectionService : IClassElectionService
         return response;
     }
 
-    public async Task<(bool success, string message)> AnnounceAsync(long classId, long electionId)
+    private async Task<(bool success, string message)> AnnounceCoreAsync(long classId, long electionId)
     {
         var st = await LoadStateAsync(electionId, classId);
         if (st.Finished || st.PhaseName != "Closed")
@@ -1025,7 +1077,7 @@ public class ClassElectionService : IClassElectionService
             await _context.SaveChangesAsync();
 
             var message = await NextStageMessageAsync(st, cands);
-            await _hub.Clients.Group($"class-{st.ClassId}").SendAsync("StageChanged",
+            QueueNotify($"class-{st.ClassId}", "StageChanged",
                 new { classId = st.ClassId, stage = st.Stage == Secretary ? Assistant : Committees });
             return (true, message);
         }
@@ -1085,13 +1137,14 @@ public class ClassElectionService : IClassElectionService
             .ToList();
     }
 
-    public async Task CloseVotingIfStillOpenAsync(long classId, long electionId, DateTime expectedDeadline)
-    {
-        var st = await LoadStateAsync(electionId, classId);
-        var open = st.StagePhases.Where(p => p.StatusId == st.Lk.VotingId).ToList();
-        if (open.Count == 0) return;
-        var current = open.Where(p => p.VotingDeadline != null).Max(p => p.VotingDeadline);
-        if (current != expectedDeadline) return;     // the admin extended the timer meanwhile
-        await CloseVotingAsync(classId, electionId);
-    }
+    public Task CloseVotingIfStillOpenAsync(long classId, long electionId, DateTime expectedDeadline)
+        => WithStageLockAsync(electionId, classId, async () =>
+        {
+            var st = await LoadStateAsync(electionId, classId);
+            var open = st.StagePhases.Where(p => p.StatusId == st.Lk.VotingId).ToList();
+            if (open.Count == 0) return (false, "Voting is not open for this class.");
+            var current = open.Where(p => p.VotingDeadline != null).Max(p => p.VotingDeadline);
+            if (current != expectedDeadline) return (false, "The timer was extended.");     // the admin extended the timer meanwhile
+            return await CloseVotingCoreAsync(classId, electionId);
+        });
 }

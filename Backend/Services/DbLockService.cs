@@ -6,11 +6,19 @@ using System.Data;
 
 namespace SchoolElections.Services;
 
+public enum DbLockMode
+{
+    Exclusive,
+    Shared
+}
+
 public interface IDbLockService
 {
-    // Acquires an exclusive lock tied to the current database transaction (SQL Server sp_getapplock),
-    // falling back to an in-process keyed semaphore for non-SQL-Server test providers.
-    Task<IAsyncDisposable?> AcquireTransactionLockAsync(string resource, int timeoutMs = 5000);
+    // Acquires a lock tied to the current database transaction (SQL Server sp_getapplock), held until commit/rollback.
+    // Shared locks are compatible with each other and block (and are blocked by) Exclusive locks on the same resource.
+    // Falls back to an in-process keyed semaphore for non-SQL-Server test providers (where Shared behaves as Exclusive).
+    // Returns null when the lock could not be acquired within timeoutMs.
+    Task<IAsyncDisposable?> AcquireTransactionLockAsync(string resource, int timeoutMs = 5000, DbLockMode mode = DbLockMode.Exclusive);
 }
 
 public class DbLockService : IDbLockService
@@ -23,7 +31,7 @@ public class DbLockService : IDbLockService
         _context = context;
     }
 
-    public async Task<IAsyncDisposable?> AcquireTransactionLockAsync(string resource, int timeoutMs = 5000)
+    public async Task<IAsyncDisposable?> AcquireTransactionLockAsync(string resource, int timeoutMs = 5000, DbLockMode mode = DbLockMode.Exclusive)
     {
         if (_context.Database.IsSqlServer())
         {
@@ -37,7 +45,7 @@ public class DbLockService : IDbLockService
             await using var cmd = conn.CreateCommand();
             cmd.Transaction = currentTx.GetDbTransaction();
             cmd.CommandText =
-                "EXEC @rc = sp_getapplock @Resource = @res, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = @timeout;";
+                "EXEC @rc = sp_getapplock @Resource = @res, @LockMode = @mode, @LockOwner = 'Transaction', @LockTimeout = @timeout;";
 
             var resParam = cmd.CreateParameter();
             resParam.ParameterName = "@res";
@@ -45,6 +53,13 @@ public class DbLockService : IDbLockService
             resParam.Size = 255;
             resParam.Value = resource;
             cmd.Parameters.Add(resParam);
+
+            var modeParam = cmd.CreateParameter();
+            modeParam.ParameterName = "@mode";
+            modeParam.DbType = DbType.String;
+            modeParam.Size = 32;
+            modeParam.Value = mode == DbLockMode.Shared ? "Shared" : "Exclusive";
+            cmd.Parameters.Add(modeParam);
 
             var timeoutParam = cmd.CreateParameter();
             timeoutParam.ParameterName = "@timeout";

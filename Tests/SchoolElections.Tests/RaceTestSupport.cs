@@ -1,0 +1,79 @@
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using SchoolElections.Models;
+using SchoolElections.Services;
+using System.Data.Common;
+
+namespace SchoolElections.Tests;
+
+// Holds the next INSERT into SUE.Vote open for a fixed time (inside the submitting transaction), so a test can
+// deterministically run an admin action while a vote is "in flight" between its checks and its commit.
+public sealed class VoteInsertDelayInterceptor : DbCommandInterceptor
+{
+    private int _armed;
+    private TaskCompletionSource _reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public TimeSpan Delay { get; set; } = TimeSpan.FromMilliseconds(1500);
+
+    // Completes when an armed vote INSERT has been reached (and is now being held).
+    public Task Reached => _reached.Task;
+
+    public void Arm()
+    {
+        _reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Interlocked.Exchange(ref _armed, 1);
+    }
+
+    private static bool IsVoteInsert(DbCommand command) =>
+        command.CommandText.Contains("[SUE].[Vote]", StringComparison.OrdinalIgnoreCase) &&
+        (command.CommandText.Contains("INSERT", StringComparison.OrdinalIgnoreCase) ||
+         command.CommandText.Contains("MERGE", StringComparison.OrdinalIgnoreCase));
+
+    private async Task HoldIfArmedAsync(DbCommand command, CancellationToken ct)
+    {
+        if (!IsVoteInsert(command) || Interlocked.CompareExchange(ref _armed, 0, 1) != 1) return;
+        _reached.TrySetResult();
+        await Task.Delay(Delay, ct);
+    }
+
+    public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+        DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+    {
+        await HoldIfArmedAsync(command, cancellationToken);
+        return result;
+    }
+
+    public override async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+        DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+    {
+        await HoldIfArmedAsync(command, cancellationToken);
+        return result;
+    }
+}
+
+public static class RaceTestFactory
+{
+    // A factory on the same _Test database whose DbContext carries the given interceptor and which does not run the
+    // PhaseTimerBackgroundService (so the timer can't close phases behind the test's back).
+    public static WebApplicationFactory<Program> Create(TestWebAppFactory baseFactory, DbCommandInterceptor? interceptor = null)
+    {
+        return baseFactory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            foreach (var d in services.Where(d => d.ServiceType == typeof(IHostedService) &&
+                                                  d.ImplementationType == typeof(PhaseTimerBackgroundService)).ToList())
+                services.Remove(d);
+
+            if (interceptor == null) return;
+            foreach (var d in services.Where(d => d.ServiceType == typeof(DbContextOptions<AppDbContext>) ||
+                                                  d.ServiceType == typeof(DbContextOptions)).ToList())
+                services.Remove(d);
+            services.AddDbContext<AppDbContext>(o => o
+                .UseSqlServer(baseFactory.ConnectionString)
+                .AddInterceptors(interceptor));
+        }));
+    }
+}

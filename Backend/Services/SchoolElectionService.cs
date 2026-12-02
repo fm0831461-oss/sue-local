@@ -187,6 +187,24 @@ public class SchoolElectionService : ISchoolElectionService
 
     // ============================================================ helpers
 
+    // One lock per election guards the school stage. Student submissions (nominations, votes) take it SHARED,
+    // stage changes (open / close / revote / announce ...) take it EXCLUSIVE. Both are held until commit, and the
+    // stage is (re)loaded only after the lock is held. Lock order: stage lock first, then the finer-grained locks.
+    private static string StageLockKey(long electionId) => $"sue:stage:school:{electionId}";
+
+    private async Task<(bool success, string message)> WithStageLockAsync(long electionId, Func<Task<(bool success, string message)>> action)
+    {
+        await using var tx = await _context.Database.BeginTransactionAsync();
+        await using var stageLock = await _locks.AcquireTransactionLockAsync(StageLockKey(electionId), mode: DbLockMode.Exclusive);
+        if (stageLock == null) return (false, "The school round is busy right now. Please try again in a moment.");
+
+        var result = await action();
+        // Commit failed outcomes too: some of them persist partial state on purpose (as before, when each
+        // SaveChanges committed on its own).
+        await tx.CommitAsync();
+        return result;
+    }
+
     private static bool IsOpen(Ctx ctx, bool withGrace) =>
         ctx.Deadline == null || DateTime.UtcNow <= ctx.Deadline.Value.AddSeconds(withGrace ? GraceSeconds : 0);
 
@@ -502,6 +520,8 @@ public class SchoolElectionService : ISchoolElectionService
         if (await _students.IsBlockedAsync(studentId)) return (false, "You are marked absent today, so you can't nominate.");
 
         await using var tx = await _context.Database.BeginTransactionAsync();
+        await using var stageLock = await _locks.AcquireTransactionLockAsync(StageLockKey(electionId), mode: DbLockMode.Shared);
+        if (stageLock == null) return (false, "Could not process your nomination right now. Please try again.");
         await using var appLock = await _locks.AcquireTransactionLockAsync($"sue:nominate:school:{electionId}");
         if (appLock == null) return (false, "Could not process your nomination right now. Please try again.");
 
@@ -543,6 +563,8 @@ public class SchoolElectionService : ISchoolElectionService
         if (await _students.IsBlockedAsync(studentId)) return (false, "You are marked absent today, so you can't nominate.");
 
         await using var tx = await _context.Database.BeginTransactionAsync();
+        await using var stageLock = await _locks.AcquireTransactionLockAsync(StageLockKey(electionId), mode: DbLockMode.Shared);
+        if (stageLock == null) return (false, "Could not process your nomination right now. Please try again.");
         await using var appLock = await _locks.AcquireTransactionLockAsync($"sue:nominate:school:{electionId}");
         if (appLock == null) return (false, "Could not process your nomination right now. Please try again.");
 
@@ -579,6 +601,8 @@ public class SchoolElectionService : ISchoolElectionService
         if (await _students.IsBlockedAsync(studentId)) return (false, "You are marked absent today, so you can't vote.");
 
         await using var tx = await _context.Database.BeginTransactionAsync();
+        await using var stageLock = await _locks.AcquireTransactionLockAsync(StageLockKey(electionId), mode: DbLockMode.Shared);
+        if (stageLock == null) return (false, "Could not process your vote right now. Please try again.");
         await using var appLock = await _locks.AcquireTransactionLockAsync($"sue:vote:school:{electionId}:{studentId}");
         if (appLock == null) return (false, "Could not process your vote right now. Please try again.");
 
@@ -619,6 +643,8 @@ public class SchoolElectionService : ISchoolElectionService
         if (await _students.IsBlockedAsync(studentId)) return (false, "You are marked absent today, so you can't vote.");
 
         await using var tx = await _context.Database.BeginTransactionAsync();
+        await using var stageLock = await _locks.AcquireTransactionLockAsync(StageLockKey(electionId), mode: DbLockMode.Shared);
+        if (stageLock == null) return (false, "Could not process your vote right now. Please try again.");
         await using var appLock = await _locks.AcquireTransactionLockAsync($"sue:vote:school:{electionId}:{studentId}");
         if (appLock == null) return (false, "Could not process your vote right now. Please try again.");
 
@@ -778,7 +804,7 @@ public class SchoolElectionService : ISchoolElectionService
 
     // ============================================================ admin: stage control
 
-    public async Task<(bool success, string message)> StartNominationAsync(long electionId, int minutes)
+    private async Task<(bool success, string message)> StartNominationCoreAsync(long electionId, int minutes)
     {
         var (ctx, error) = await LoadAsync(electionId);
         if (ctx == null) return (false, error!);
@@ -793,7 +819,7 @@ public class SchoolElectionService : ISchoolElectionService
         return (true, $"Nomination for school Secretary is open to the {ctx.Pool.Count} class winners.{warning}");
     }
 
-    public async Task<(bool success, string message)> OpenSecretaryVotingAsync(long electionId, int minutes)
+    private async Task<(bool success, string message)> OpenSecretaryVotingCoreAsync(long electionId, int minutes)
     {
         var (ctx, error) = await LoadAsync(electionId);
         if (ctx == null) return (false, error!);
@@ -816,7 +842,7 @@ public class SchoolElectionService : ISchoolElectionService
         return (true, $"Voting for school Secretary is open ({ballot.Count} candidates).");
     }
 
-    public async Task<(bool success, string message)> OpenAssistantNominationAsync(long electionId, int minutes)
+    private async Task<(bool success, string message)> OpenAssistantNominationCoreAsync(long electionId, int minutes)
     {
         var (ctx, error) = await LoadAsync(electionId);
         if (ctx == null) return (false, error!);
@@ -845,7 +871,7 @@ public class SchoolElectionService : ISchoolElectionService
         return (true, $"Nomination for school Assistant Secretary is open to the {eligible.Count} {WordFor(opposite)} among the class winners.");
     }
 
-    public async Task<(bool success, string message)> OpenAssistantVotingAsync(long electionId, int minutes)
+    private async Task<(bool success, string message)> OpenAssistantVotingCoreAsync(long electionId, int minutes)
     {
         var (ctx, error) = await LoadAsync(electionId);
         if (ctx == null) return (false, error!);
@@ -868,7 +894,7 @@ public class SchoolElectionService : ISchoolElectionService
         return (true, $"Voting for school Assistant Secretary is open ({ballot.Count} candidates).");
     }
 
-    public async Task<(bool success, string message)> OpenCommitteesNominationAsync(long electionId, int minutes)
+    private async Task<(bool success, string message)> OpenCommitteesNominationCoreAsync(long electionId, int minutes)
     {
         var (ctx, error) = await LoadAsync(electionId);
         if (ctx == null) return (false, error!);
@@ -909,7 +935,7 @@ public class SchoolElectionService : ISchoolElectionService
         return (true, $"{empty.Count} empty committee(s) got a candidate: {string.Join("; ", names)}.");
     }
 
-    public async Task<(bool success, string message)> OpenCommitteesVotingAsync(long electionId, int minutes)
+    private async Task<(bool success, string message)> OpenCommitteesVotingCoreAsync(long electionId, int minutes)
     {
         var (ctx, error) = await LoadAsync(electionId);
         if (ctx == null) return (false, error!);
@@ -1013,9 +1039,32 @@ public class SchoolElectionService : ISchoolElectionService
             : $"Still tied after the revote in: {tiedNames}. A decision is needed.");
     }
 
-    public Task<(bool success, string message)> CloseVotingAsync(long electionId) => CloseVotingCoreAsync(electionId);
+    // Every stage change runs inside one transaction holding the EXCLUSIVE school stage lock, so it waits for
+    // in-flight nominations / votes (which hold the SHARED lock until they commit) and blocks new ones until it commits.
+    public Task<(bool success, string message)> StartNominationAsync(long electionId, int minutes)
+        => WithStageLockAsync(electionId, () => StartNominationCoreAsync(electionId, minutes));
+    public Task<(bool success, string message)> OpenSecretaryVotingAsync(long electionId, int minutes)
+        => WithStageLockAsync(electionId, () => OpenSecretaryVotingCoreAsync(electionId, minutes));
+    public Task<(bool success, string message)> OpenAssistantNominationAsync(long electionId, int minutes)
+        => WithStageLockAsync(electionId, () => OpenAssistantNominationCoreAsync(electionId, minutes));
+    public Task<(bool success, string message)> OpenAssistantVotingAsync(long electionId, int minutes)
+        => WithStageLockAsync(electionId, () => OpenAssistantVotingCoreAsync(electionId, minutes));
+    public Task<(bool success, string message)> OpenCommitteesNominationAsync(long electionId, int minutes)
+        => WithStageLockAsync(electionId, () => OpenCommitteesNominationCoreAsync(electionId, minutes));
+    public Task<(bool success, string message)> OpenCommitteesVotingAsync(long electionId, int minutes)
+        => WithStageLockAsync(electionId, () => OpenCommitteesVotingCoreAsync(electionId, minutes));
+    public Task<(bool success, string message)> CloseVotingAsync(long electionId)
+        => WithStageLockAsync(electionId, () => CloseVotingCoreAsync(electionId));
+    public Task<(bool success, string message)> BackToNominationAsync(long electionId, int minutes)
+        => WithStageLockAsync(electionId, () => BackToNominationCoreAsync(electionId, minutes));
+    public Task<(bool success, string message)> StartRevoteAsync(long electionId, int minutes)
+        => WithStageLockAsync(electionId, () => StartRevoteCoreAsync(electionId, minutes));
+    public Task<(bool success, string message)> ExtendAsync(long electionId, int minutes)
+        => WithStageLockAsync(electionId, () => ExtendCoreAsync(electionId, minutes));
+    public Task<(bool success, string message)> AnnounceAsync(long electionId)
+        => WithStageLockAsync(electionId, () => AnnounceCoreAsync(electionId));
 
-    public async Task<(bool success, string message)> BackToNominationAsync(long electionId, int minutes)
+    private async Task<(bool success, string message)> BackToNominationCoreAsync(long electionId, int minutes)
     {
         var (ctx, error) = await LoadAsync(electionId);
         if (ctx == null) return (false, error!);
@@ -1041,7 +1090,7 @@ public class SchoolElectionService : ISchoolElectionService
         return (true, "Back to nomination. Nobody had voted yet.");
     }
 
-    public async Task<(bool success, string message)> StartRevoteAsync(long electionId, int minutes)
+    private async Task<(bool success, string message)> StartRevoteCoreAsync(long electionId, int minutes)
     {
         var (ctx, error) = await LoadAsync(electionId);
         if (ctx == null) return (false, error!);
@@ -1073,7 +1122,7 @@ public class SchoolElectionService : ISchoolElectionService
         return (true, "Revote started between the tied candidates only.");
     }
 
-    public async Task<(bool success, string message)> ExtendAsync(long electionId, int minutes)
+    private async Task<(bool success, string message)> ExtendCoreAsync(long electionId, int minutes)
     {
         if (minutes <= 0) return (false, "Minutes must be greater than 0.");
 
@@ -1090,7 +1139,7 @@ public class SchoolElectionService : ISchoolElectionService
         return (true, $"Timer extended by {minutes} minutes.");
     }
 
-    public async Task<(bool success, string message)> AnnounceAsync(long electionId)
+    private async Task<(bool success, string message)> AnnounceCoreAsync(long electionId)
     {
         var (ctx, error) = await LoadAsync(electionId);
         if (ctx == null) return (false, error!);
@@ -1113,6 +1162,6 @@ public class SchoolElectionService : ISchoolElectionService
         var stage = elec.SchoolStage ?? NotStarted;
         if (IsVotingStage(stage) && elec.SchoolDeadline.HasValue
             && DateTime.UtcNow > elec.SchoolDeadline.Value.AddSeconds(GraceSeconds))
-            await CloseVotingCoreAsync(electionId);
+            await CloseVotingAsync(electionId);
     }
 }
