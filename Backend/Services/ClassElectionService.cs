@@ -62,17 +62,19 @@ public class ClassElectionService : IClassElectionService
     private readonly IStudentService _students;
     private readonly IMemoryCache _cache;
     private readonly IHubContext<VotingHub> _hub;
+    private readonly IDbLockService _locks;
     private readonly SueOptions _opt;
 
     public ClassElectionService(
         AppDbContext context, ILookupService lookups, IStudentService students,
-        IMemoryCache cache, IHubContext<VotingHub> hub, IOptions<SueOptions> options)
+        IMemoryCache cache, IHubContext<VotingHub> hub, IDbLockService locks, IOptions<SueOptions> options)
     {
         _context = context;
         _lookups = lookups;
         _students = students;
         _cache = cache;
         _hub = hub;
+        _locks = locks;
         _opt = options.Value;
     }
 
@@ -589,41 +591,51 @@ public class ClassElectionService : IClassElectionService
         if (await _students.IsBlockedAsync(studentId))
             return new SubmitVoteResponseDto { Success = false, Message = "You are marked absent today, so you can't vote." };
 
-        var st = await LoadStateAsync(electionId, classId);
-        if (st.PhaseName != "Voting")
-            return new SubmitVoteResponseDto { Success = false, Message = "Voting is not open for your class right now." };
+        List<(Phase phase, long candidateId)> picks;
 
-        var ballot = await BuildBallotAsync(st, studentId);
-        if (ballot.Count == 0)
-            return new SubmitVoteResponseDto { Success = false, Message = "There is nothing to vote on right now." };
-
-        var phaseIds = ballot.Select(b => b.Phase.Id).ToList();
-        if (await _context.Votes.AnyAsync(v => v.VoterId == studentId && v.PhaseId != null && phaseIds.Contains(v.PhaseId.Value)))
-            return new SubmitVoteResponseDto { Success = false, Message = "You have already submitted your vote." };
-
-        var picks = new List<(Phase phase, long candidateId)>();
-        foreach (var b in ballot)
+        await using (var tx = await _context.Database.BeginTransactionAsync())
         {
-            if (_cache.TryGetValue(DraftKey(studentId, b.Phase.Id), out long cid) &&
-                b.Dto.Candidates.Any(c => c.CandidateId == cid))
-                picks.Add((b.Phase, cid));
-        }
+            await using var appLock = await _locks.AcquireTransactionLockAsync($"sue:vote:class:{electionId}:{classId}:{studentId}");
+            if (appLock == null)
+                return new SubmitVoteResponseDto { Success = false, Message = "Could not process your vote right now. Please try again." };
 
-        if (picks.Count != ballot.Count)
-            return new SubmitVoteResponseDto { Success = false, Message = $"Please pick a candidate in all {ballot.Count} committees before submitting." };
+            var st = await LoadStateAsync(electionId, classId);
+            if (st.PhaseName != "Voting")
+                return new SubmitVoteResponseDto { Success = false, Message = "Voting is not open for your class right now." };
 
-        foreach (var (phase, candidateId) in picks)
-        {
-            _context.Votes.Add(new Vote
+            var ballot = await BuildBallotAsync(st, studentId);
+            if (ballot.Count == 0)
+                return new SubmitVoteResponseDto { Success = false, Message = "There is nothing to vote on right now." };
+
+            var phaseIds = ballot.Select(b => b.Phase.Id).ToList();
+            if (await _context.Votes.AnyAsync(v => v.VoterId == studentId && v.PhaseId != null && phaseIds.Contains(v.PhaseId.Value)))
+                return new SubmitVoteResponseDto { Success = false, Message = "You have already submitted your vote." };
+
+            picks = new List<(Phase phase, long candidateId)>();
+            foreach (var b in ballot)
             {
-                VoterId = studentId,
-                CandidateId = candidateId,
-                PhaseId = phase.Id,
-                ClassId = classId,
-                CreatedAt = DateTime.UtcNow
-            });
+                if (_cache.TryGetValue(DraftKey(studentId, b.Phase.Id), out long cid) &&
+                    b.Dto.Candidates.Any(c => c.CandidateId == cid))
+                    picks.Add((b.Phase, cid));
+            }
+
+            if (picks.Count != ballot.Count)
+                return new SubmitVoteResponseDto { Success = false, Message = $"Please pick a candidate in all {ballot.Count} committees before submitting." };
+
+            foreach (var (phase, candidateId) in picks)
+            {
+                _context.Votes.Add(new Vote
+                {
+                    VoterId = studentId,
+                    CandidateId = candidateId,
+                    PhaseId = phase.Id,
+                    ClassId = classId,
+                    CreatedAt = DateTime.UtcNow
+                });
+            }
+            await _context.SaveChangesAsync();
+            await tx.CommitAsync();
         }
-        await _context.SaveChangesAsync();
 
         foreach (var (phase, _) in picks) _cache.Remove(DraftKey(studentId, phase.Id));
 

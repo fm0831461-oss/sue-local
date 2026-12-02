@@ -132,6 +132,7 @@ builder.Services.AddRateLimiter(options =>
 });
 
 builder.Services.AddScoped<ITokenService, TokenService>();
+builder.Services.AddScoped<IDbLockService, DbLockService>();
 builder.Services.AddScoped<IActiveElectionService, ActiveElectionService>();
 builder.Services.AddScoped<ILookupService, LookupService>();
 builder.Services.AddScoped<IStudentService, StudentService>();

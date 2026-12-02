@@ -59,13 +59,17 @@ public class SchoolElectionService : ISchoolElectionService
     private readonly AppDbContext _context;
     private readonly ILookupService _lookups;
     private readonly IStudentService _students;
+    private readonly IDbLockService _locks;
     private readonly SueOptions _opt;
 
-    public SchoolElectionService(AppDbContext context, ILookupService lookups, IStudentService students, IOptions<SueOptions> options)
+    public SchoolElectionService(
+        AppDbContext context, ILookupService lookups, IStudentService students,
+        IDbLockService locks, IOptions<SueOptions> options)
     {
         _context = context;
         _lookups = lookups;
         _students = students;
+        _locks = locks;
         _opt = options.Value;
     }
 
@@ -570,13 +574,18 @@ public class SchoolElectionService : ISchoolElectionService
 
     public async Task<(bool success, string message)> VoteAsync(long studentId, long electionId, long candidateId)
     {
+        if (await _students.IsBlockedAsync(studentId)) return (false, "You are marked absent today, so you can't vote.");
+
+        await using var tx = await _context.Database.BeginTransactionAsync();
+        await using var appLock = await _locks.AcquireTransactionLockAsync($"sue:vote:school:{electionId}:{studentId}");
+        if (appLock == null) return (false, "Could not process your vote right now. Please try again.");
+
         var (ctx, error) = await LoadAsync(electionId);
         if (ctx == null) return (false, error!);
 
         var stage = ctx.Stage;
         if (stage != SecretaryVoting && stage != AssistantVoting) return (false, "Voting is not open right now.");
         if (!IsOpen(ctx, true)) return (false, "The voting time is over.");
-        if (await _students.IsBlockedAsync(studentId)) return (false, "You are marked absent today, so you can't vote.");
         if (ctx.Pool.All(p => p.StudentId != studentId))
             return (false, "Only the class Secretary and Assistant Secretary winners can vote in this round.");
 
@@ -599,17 +608,23 @@ public class SchoolElectionService : ISchoolElectionService
             CreatedAt = DateTime.UtcNow
         });
         await _context.SaveChangesAsync();
+        await tx.CommitAsync();
         return (true, "Your vote has been submitted.");
     }
 
     public async Task<(bool success, string message)> VoteCommitteesAsync(long studentId, long electionId, List<SchoolCommitteePickDto> picks)
     {
+        if (await _students.IsBlockedAsync(studentId)) return (false, "You are marked absent today, so you can't vote.");
+
+        await using var tx = await _context.Database.BeginTransactionAsync();
+        await using var appLock = await _locks.AcquireTransactionLockAsync($"sue:vote:school:{electionId}:{studentId}");
+        if (appLock == null) return (false, "Could not process your vote right now. Please try again.");
+
         var (ctx, error) = await LoadAsync(electionId);
         if (ctx == null) return (false, error!);
 
         if (ctx.Stage != CommitteesVoting) return (false, "Voting is not open right now.");
         if (!IsOpen(ctx, true)) return (false, "The voting time is over.");
-        if (await _students.IsBlockedAsync(studentId)) return (false, "You are marked absent today, so you can't vote.");
         if (ctx.Pool.All(p => p.StudentId != studentId))
             return (false, "Only the class Secretary and Assistant Secretary winners can vote in this round.");
         if (await HasVotedAsync(ctx, studentId, ctx.Stage, ctx.Round)) return (false, "You have already voted.");
@@ -639,6 +654,7 @@ public class SchoolElectionService : ISchoolElectionService
             });
         }
         await _context.SaveChangesAsync();
+        await tx.CommitAsync();
         return (true, "Your votes have been submitted.");
     }
 
