@@ -100,7 +100,7 @@ builder.Services.AddAuthentication(options =>
 builder.Services.AddAuthorization();
 builder.Services.AddSignalR();
 
-var loginPermitLimit = Math.Max(1, builder.Configuration.GetValue<int?>("RateLimiting:LoginPermitLimit") ?? 10);
+var loginPermitLimit = Math.Max(1, builder.Configuration.GetValue<int?>("RateLimiting:LoginPermitLimit") ?? 100);
 var loginWindowSeconds = Math.Max(1, builder.Configuration.GetValue<int?>("RateLimiting:LoginWindowSeconds") ?? 60);
 
 builder.Services.AddRateLimiter(options =>
