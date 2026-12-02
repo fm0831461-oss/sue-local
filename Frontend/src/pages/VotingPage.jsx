@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import * as signalR from '@microsoft/signalr';
 import client, { HUB_URL, getErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
@@ -305,7 +306,7 @@ useEffect(() => {
         <p>Your vote for <strong>{stageLabel || 'this step'}</strong> has been recorded.{roundType === 'Revote' ? ' (tie-break revote)' : ''}</p>
         <p>
           {stage === 'Committees'
-            ? <>See the <a href="/results">final results</a> once they're announced.</>
+            ? <>See the <Link to="/results">final results</Link> once they're announced.</>
             : 'When the administrator announces this step, the next one will open here automatically.'}
         </p>
       </div>
@@ -331,7 +332,7 @@ useEffect(() => {
         <div className="card">
           <h3>Voting is not open</h3>
           {phase === 'Nomination'
-            ? <p>Step {stageNumber} ({stageLabel}) is in the nomination phase. <a href="/nominate">Go to nomination</a></p>
+            ? <p>Step {stageNumber} ({stageLabel}) is in the nomination phase. <Link to="/nominate">Go to nomination</Link></p>
             : <p>Please wait until the administrator opens voting.</p>}
         </div>
       )}
