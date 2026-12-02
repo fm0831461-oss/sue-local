@@ -2,6 +2,18 @@ import { defineConfig } from '@playwright/test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {
+  API_URL,
+  E2E_BACKEND_ORIGIN,
+  E2E_WEB_ORIGIN,
+  E2E_WEB_PORT,
+  HUB_URL,
+  frontendRoot,
+  repoRoot,
+  requireJwtKey,
+  requireTestConnectionString,
+  resolveDotnetBin,
+} from './e2e/test-env.js';
 
 function findCachedChromium() {
   if (process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH) {
@@ -20,11 +32,11 @@ function findCachedChromium() {
   return undefined;
 }
 
+// Refuse to start anything unless the connection string targets a *_Test database.
+const testConnectionString = requireTestConnectionString();
+const jwtKey = requireJwtKey();
+
 const executablePath = findCachedChromium();
-const apiBaseUrl = (process.env.VITE_API_BASE_URL || process.env.E2E_API_URL || 'http://localhost:5000/api').replace(/\/+$/, '');
-const hubUrl = (process.env.VITE_HUB_URL || `${apiBaseUrl.replace(/\/api$/, '')}/hubs/voting`).replace(/\/+$/, '');
-process.env.VITE_API_BASE_URL = apiBaseUrl;
-process.env.VITE_HUB_URL = hubUrl;
 
 export default defineConfig({
   testDir: './e2e',
@@ -35,8 +47,41 @@ export default defineConfig({
   expect: { timeout: 10_000 },
   globalSetup: './e2e/global-setup.js',
   reporter: [['list']],
+  // Dedicated servers for the suite: never reuse whatever happens to listen on these ports.
+  webServer: [
+    {
+      command: `"${resolveDotnetBin()}" run --project Backend/SchoolElections.csproj --no-launch-profile`,
+      cwd: repoRoot,
+      // Unauthenticated GET answers 401 once the API is up.
+      url: `${API_URL}/Voting/status`,
+      reuseExistingServer: false,
+      timeout: 180_000,
+      stdout: 'ignore',
+      stderr: 'pipe',
+      env: {
+        ...process.env,
+        ASPNETCORE_ENVIRONMENT: 'Development',
+        ASPNETCORE_URLS: E2E_BACKEND_ORIGIN,
+        ConnectionStrings__SchoolElectionsDB: testConnectionString,
+        Jwt__Key: jwtKey,
+        Cors__AllowedOrigins__0: E2E_WEB_ORIGIN,
+      },
+    },
+    {
+      command: `npx vite --port ${E2E_WEB_PORT} --strictPort`,
+      cwd: frontendRoot,
+      url: E2E_WEB_ORIGIN,
+      reuseExistingServer: false,
+      timeout: 60_000,
+      env: {
+        ...process.env,
+        VITE_API_BASE_URL: API_URL,
+        VITE_HUB_URL: HUB_URL,
+      },
+    },
+  ],
   use: {
-    baseURL: process.env.E2E_BASE_URL || 'http://localhost:5173',
+    baseURL: E2E_WEB_ORIGIN,
     headless: true,
     screenshot: 'only-on-failure',
     trace: 'retain-on-failure',

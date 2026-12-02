@@ -53,20 +53,16 @@ If `ConnectionStrings__SchoolElectionsDB` is not set, DB-backed tests skip autom
 
 ## 4. Run Frontend Playwright E2E Tests
 
-Start the backend and frontend in separate terminals:
+Playwright starts its **own dedicated servers**; do not start the backend or `npm run dev` by hand for the suite:
+
+- a test backend (`dotnet run --project Backend/SchoolElections.csproj --no-launch-profile`, from the repository root) on `http://localhost:5055`, using `ConnectionStrings__SchoolElectionsDB` and `Jwt__Key` from your env file;
+- a Vite dev server on `http://localhost:5174` whose `VITE_API_BASE_URL` / `VITE_HUB_URL` point to that backend.
+
+Every API helper and the browser only talk to these two servers. Playwright refuses to start when `ConnectionStrings__SchoolElectionsDB` is missing or its database name does not end with `_Test`, when `Jwt__Key` is missing, or when one of the two ports is already in use (an existing server is never reused).
 
 ```bash
-source ~/.sue-e2e/env
-ASPNETCORE_ENVIRONMENT=Development dotnet run --project Backend/SchoolElections.csproj
-```
-
-```bash
-cd Frontend && npm run dev
-```
-
-Then run the Playwright suite:
-
-```bash
-source ~/.sue-e2e/env
+set -a; source ~/.sue-e2e/env; set +a
 cd Frontend && npm run test:e2e
 ```
+
+Global setup reseeds the test database (`--reset`) before the specs run. Override the ports with `E2E_API_PORT` / `E2E_WEB_PORT` if 5055 / 5174 are taken.

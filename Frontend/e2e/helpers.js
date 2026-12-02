@@ -1,23 +1,13 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { API_URL, HUB_URL, repoRoot, requireTestConnectionString, resolveDotnetBin } from './test-env.js';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const repoRoot = path.resolve(__dirname, '..', '..');
-
-export const API_URL = (process.env.VITE_API_BASE_URL || process.env.E2E_API_URL || 'http://localhost:5000/api').replace(/\/+$/, '');
-export const HUB_URL = (process.env.VITE_HUB_URL || `${API_URL.replace(/\/api$/, '')}/hubs/voting`).replace(/\/+$/, '');
-
-function resolveDotnetBin() {
-  const userDotnet = path.join(os.homedir(), '.dotnet', 'dotnet');
-  return fs.existsSync(userDotnet) ? userDotnet : 'dotnet';
-}
+// Every helper talks to the dedicated test backend that playwright.config.js starts (never a server started by hand).
+export { API_URL, HUB_URL };
 
 export function refreshDateFixtures() {
-  const connStr = process.env.ConnectionStrings__SchoolElectionsDB;
-  if (!connStr) return;
+  requireTestConnectionString();
 
   const dotnet = resolveDotnetBin();
   const seederDll = path.join(repoRoot, 'Tests', 'SchoolElections.E2ESeeder', 'bin', 'Debug', 'net8.0', 'SchoolElections.E2ESeeder.dll');
