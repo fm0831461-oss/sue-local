@@ -74,6 +74,24 @@ public sealed class CandidateInsertDelayInterceptor : InsertDelayInterceptor
 
 public static class RaceTestFactory
 {
+    // Logs in through the race factory itself (its own login rate limiter), so race tests don't eat into the
+    // shared fixture's per-IP login budget, and reuses one token per account.
+    public static async Task<HttpClient> ClientAsAsync(
+        WebApplicationFactory<Program> race, TestWebAppFactory baseFactory, Dictionary<string, string> tokens,
+        string email, string password)
+    {
+        if (!tokens.TryGetValue(email, out var token))
+        {
+            using var loginClient = race.CreateClient();
+            var (status, data, raw) = await baseFactory.LoginAsync(email, password, loginClient);
+            if (status != System.Net.HttpStatusCode.OK || data == null || string.IsNullOrEmpty(data.Token))
+                throw new InvalidOperationException($"Expected 200 login for {email}, got {(int)status}: {raw}");
+            token = data.Token;
+            tokens[email] = token;
+        }
+        return TestWebAppFactory.CreateAuthedClient(race, token);
+    }
+
     // A factory on the same _Test database whose DbContext carries the given interceptor and which does not run the
     // PhaseTimerBackgroundService (so the timer can't close phases behind the test's back).
     public static WebApplicationFactory<Program> Create(TestWebAppFactory baseFactory, DbCommandInterceptor? interceptor = null)

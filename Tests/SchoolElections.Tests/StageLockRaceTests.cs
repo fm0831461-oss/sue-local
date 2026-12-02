@@ -28,11 +28,12 @@ public class StageLockRaceTests
         await _factory.ResetAndStartElectionAsync();
         var interceptor = new VoteInsertDelayInterceptor();
         await using var race = RaceTestFactory.Create(_factory, interceptor);
+        var tokens = new Dictionary<string, string>();
 
-        var t1 = TestWebAppFactory.CreateAuthedClient(race, await _factory.LoginTokenAsync("teacher.s1@sue-test.local", "TeacherTest!123"));
-        var s1b1 = TestWebAppFactory.CreateAuthedClient(race, await _factory.LoginTokenAsync("s1.boy1@sue-test.local", "StudentTest!123"));
-        var s1g1 = TestWebAppFactory.CreateAuthedClient(race, await _factory.LoginTokenAsync("s1.girl1@sue-test.local", "StudentTest!123"));
-        var sup = TestWebAppFactory.CreateAuthedClient(race, await _factory.LoginTokenAsync("superadmin@sue-test.local", "SuperTest!123"));
+        var t1 = await RaceTestFactory.ClientAsAsync(race, _factory, tokens, "teacher.s1@sue-test.local", "TeacherTest!123");
+        var s1b1 = await RaceTestFactory.ClientAsAsync(race, _factory, tokens, "s1.boy1@sue-test.local", "StudentTest!123");
+        var s1g1 = await RaceTestFactory.ClientAsAsync(race, _factory, tokens, "s1.girl1@sue-test.local", "StudentTest!123");
+        var sup = await RaceTestFactory.ClientAsAsync(race, _factory, tokens, "superadmin@sue-test.local", "SuperTest!123");
 
         // S1 Secretary (boy1) and Assistant (girl1) win unopposed and form the school pool.
         await s1b1.PostAsJsonAsync("/api/Election/nominate", new { committeeId = 101 });
@@ -74,10 +75,11 @@ public class StageLockRaceTests
         await _factory.ResetAndStartElectionAsync();
         var interceptor = new VoteInsertDelayInterceptor();
         await using var race = RaceTestFactory.Create(_factory, interceptor);
+        var tokens = new Dictionary<string, string>();
 
-        var t1 = TestWebAppFactory.CreateAuthedClient(race, await _factory.LoginTokenAsync("teacher.s1@sue-test.local", "TeacherTest!123"));
-        var s1b1 = TestWebAppFactory.CreateAuthedClient(race, await _factory.LoginTokenAsync("s1.boy1@sue-test.local", "StudentTest!123"));
-        var s1b2 = TestWebAppFactory.CreateAuthedClient(race, await _factory.LoginTokenAsync("s1.boy2@sue-test.local", "StudentTest!123"));
+        var t1 = await RaceTestFactory.ClientAsAsync(race, _factory, tokens, "teacher.s1@sue-test.local", "TeacherTest!123");
+        var s1b1 = await RaceTestFactory.ClientAsAsync(race, _factory, tokens, "s1.boy1@sue-test.local", "StudentTest!123");
+        var s1b2 = await RaceTestFactory.ClientAsAsync(race, _factory, tokens, "s1.boy2@sue-test.local", "StudentTest!123");
 
         await s1b1.PostAsJsonAsync("/api/Election/nominate", new { committeeId = 101 });
         await s1b2.PostAsJsonAsync("/api/Election/nominate", new { committeeId = 101 });
@@ -125,9 +127,10 @@ public class StageLockRaceTests
         await _factory.ResetAndStartElectionAsync();
         var interceptor = new CandidateInsertDelayInterceptor();
         await using var race = RaceTestFactory.Create(_factory, interceptor);
+        var tokens = new Dictionary<string, string>();
 
         async Task<HttpClient> As(string user, string password = "StudentTest!123") =>
-            TestWebAppFactory.CreateAuthedClient(race, await _factory.LoginTokenAsync($"{user}@sue-test.local", password));
+            await RaceTestFactory.ClientAsAsync(race, _factory, tokens, $"{user}@sue-test.local", password);
 
         var sup = await As("superadmin", "SuperTest!123");
 
