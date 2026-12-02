@@ -32,7 +32,7 @@ function TopBar() {
   return (
     <div className="topbar">
       <div className="topbar-brand">
-        <span className="topbar-logo"><img src="/schoolLogo.jpg" alt="School logo" /></span>
+        <span className="topbar-logo"><img src="/schoolLogo.jpg" alt="School logo" width={30} height={30} /></span>
         <span className="topbar-name">SUE</span>
       </div>
       <div className="topbar-links">

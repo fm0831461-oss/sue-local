@@ -50,7 +50,7 @@ export default function LoginPage() {
       <div className="login-card">
         <div className="brand-section">
           <div className="brand-logo">
-            <img src="/schoolLogo.jpg" alt="School logo" />
+            <img src="/schoolLogo.jpg" alt="School logo" width={66} height={66} />
           </div>
           <h1>SUE</h1>
           <p>Student Union Election — Sign in to continue</p>

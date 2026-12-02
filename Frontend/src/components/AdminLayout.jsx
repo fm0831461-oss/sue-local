@@ -66,7 +66,7 @@ export default function AdminLayout() {
       <div className="admin-mobilebar">
         <button className="burger" onClick={() => setOpen(true)} aria-label="Open menu"><MenuIcon width={20} height={20} /></button>
         <span className="admin-mobilebar-title">
-          <img src="/schoolLogo.jpg" alt="" />
+          <img src="/schoolLogo.jpg" alt="" width={30} height={30} />
           SUE
         </span>
       </div>
@@ -76,7 +76,7 @@ export default function AdminLayout() {
       <aside className={`admin-sidebar ${open ? 'open' : ''} ${collapsed ? 'collapsed' : ''}`}>
         <div className="admin-brand">
           <div className="admin-brand-main">
-            <span className="admin-brand-logo"><img src="/schoolLogo.jpg" alt="School logo" /></span>
+            <span className="admin-brand-logo"><img src="/schoolLogo.jpg" alt="School logo" width={32} height={32} /></span>
             <div className="admin-brand-text">
               <span className="admin-brand-title">SUE</span>
               <span className="admin-brand-sub">{isSuper ? 'Admin panel' : 'Teacher panel'}</span>
