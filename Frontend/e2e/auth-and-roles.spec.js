@@ -1,8 +1,9 @@
 import { test, expect } from '@playwright/test';
-import { uiLogin, uiLogout } from './helpers.js';
+import { refreshDateFixtures, uiLogin, uiLogout } from './helpers.js';
 
 test.describe('Authentication and role boundaries', () => {
   test('rejects invalid, absent, inactive, and misconfigured accounts with clear messages', async ({ page }) => {
+    refreshDateFixtures();
     await uiLogin(page, 's1.boy4@sue-test.local', 'WrongPass!', false);
     await expect(page.locator('.error-toast')).toContainText('Invalid email or password');
 

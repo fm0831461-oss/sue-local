@@ -1,7 +1,58 @@
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using SchoolElections.Models;
 using SchoolElections.Services;
+
+const long AbsentStudentId = 10111;
+const long AbsentStudentClassId = 1;
+const long AbsentStudentLecturerId = 7836;
+
+static SueOptions LoadSueOptions()
+{
+    var configBuilder = new ConfigurationBuilder();
+    var appSettingsPath = Path.Combine(AppContext.BaseDirectory, "appsettings.json");
+    if (File.Exists(appSettingsPath))
+        configBuilder.AddJsonFile(appSettingsPath, optional: true, reloadOnChange: false);
+    configBuilder.AddEnvironmentVariables();
+
+    var sueOpt = new SueOptions();
+    configBuilder.Build().GetSection(SueOptions.SectionName).Bind(sueOpt);
+    return sueOpt;
+}
+
+static async Task RefreshDateRelativeRecordsAsync(AppDbContext db, SueOptions sueOpt)
+{
+    var today = sueOpt.Today();
+    var existing = await db.AbsenceRecords
+        .Where(a => a.StudentId == AbsentStudentId)
+        .ToListAsync();
+
+    if (existing.Count == 1 &&
+        existing[0].ClassId == AbsentStudentClassId &&
+        existing[0].DateOfAbsence == today &&
+        existing[0].LecturerId == AbsentStudentLecturerId &&
+        existing[0].SessionId == sueOpt.Absence.SessionId &&
+        existing[0].AbsenceTypeId == sueOpt.Absence.AbsenceTypeId)
+    {
+        return;
+    }
+
+    if (existing.Count > 0)
+        db.AbsenceRecords.RemoveRange(existing);
+
+    db.AbsenceRecords.Add(new AbsenceRecord
+    {
+        StudentId = AbsentStudentId,
+        ClassId = AbsentStudentClassId,
+        DateOfAbsence = today,
+        LecturerId = AbsentStudentLecturerId,
+        SessionId = sueOpt.Absence.SessionId,
+        AbsenceTypeId = sueOpt.Absence.AbsenceTypeId
+    });
+
+    await db.SaveChangesAsync();
+}
 
 var connStr = Environment.GetEnvironmentVariable("ConnectionStrings__SchoolElectionsDB");
 if (string.IsNullOrWhiteSpace(connStr))
@@ -18,6 +69,8 @@ if (string.IsNullOrWhiteSpace(csb.InitialCatalog) || !csb.InitialCatalog.EndsWit
 }
 
 var reset = args.Contains("--reset");
+var refreshDatesOnly = args.Contains("--refresh-dates");
+var sueOpt = LoadSueOptions();
 
 if (reset)
 {
@@ -46,6 +99,12 @@ var options = new DbContextOptionsBuilder<AppDbContext>()
 
 await using var db = new AppDbContext(options);
 
+if (refreshDatesOnly)
+{
+    await RefreshDateRelativeRecordsAsync(db, sueOpt);
+    return 0;
+}
+
 var created = await db.Database.EnsureCreatedAsync();
 Console.WriteLine(created
     ? $"Created schema for {csb.InitialCatalog}."
@@ -53,7 +112,8 @@ Console.WriteLine(created
 
 if (await db.Roles.AnyAsync())
 {
-    Console.WriteLine("Database already seeded. Pass --reset to recreate and reseed.");
+    await RefreshDateRelativeRecordsAsync(db, sueOpt);
+    Console.WriteLine($"Database already seeded; refreshed date-relative fixtures for {sueOpt.Today():yyyy-MM-dd}. Pass --reset to recreate and reseed.");
     return 0;
 }
 
@@ -198,19 +258,9 @@ for (int c = 2; c <= 4; c++)
 // Excluded class student
 AddStudent(10501, 5, "grad1@sue-test.local", "Graduate Student", true);
 
-// 8. Today's absence record for s1.absent (matches SueOptions.Today())
-var sueOpt = new SueOptions();
-db.AbsenceRecords.Add(new AbsenceRecord
-{
-    StudentId = 10111,
-    ClassId = 1,
-    DateOfAbsence = sueOpt.Today(),
-    LecturerId = 7836,
-    SessionId = 1,
-    AbsenceTypeId = 1
-});
-
+// 8. Today's absence record for s1.absent (matches app's SueOptions.Today())
 await db.SaveChangesAsync();
+await RefreshDateRelativeRecordsAsync(db, sueOpt);
 
 // 9. Active election and initial Nomination phases for S1..S4
 var election = new Election

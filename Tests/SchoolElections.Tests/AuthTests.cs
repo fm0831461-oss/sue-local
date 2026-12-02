@@ -63,6 +63,7 @@ public class AuthTests
     [TestDbFact]
     public async Task Login_AbsentStudent_Returns403()
     {
+        await _factory.RefreshDateRelativeFixturesAsync();
         var (status, _, body) = await _factory.LoginAsync("s1.absent@sue-test.local", "StudentTest!123");
         Assert.Equal(HttpStatusCode.Forbidden, status);
         Assert.Contains("absent", body, StringComparison.OrdinalIgnoreCase);

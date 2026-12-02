@@ -1,8 +1,13 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using SchoolElections.DTOs;
+using SchoolElections.Models;
+using SchoolElections.Services;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -16,9 +21,12 @@ public sealed class SueIntegrationCollection : ICollectionFixture<TestWebAppFact
 {
 }
 
-public class TestWebAppFactory : WebApplicationFactory<Program>
+public class TestWebAppFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
     public const string DefaultTestJwtKey = "test-only-jwt-signing-key-for-xunit-integration-suite-64chars-ok";
+    public const long AbsentStudentId = 10111;
+    private const long AbsentStudentClassId = 1;
+    private const long AbsentStudentLecturerId = 7836;
 
     private readonly string _environmentName;
     private readonly Dictionary<string, string?> _extraConfig;
@@ -114,8 +122,55 @@ public class TestWebAppFactory : WebApplicationFactory<Program>
         return data!.Token;
     }
 
+    Task IAsyncLifetime.InitializeAsync() => RefreshDateRelativeFixturesAsync();
+
+    Task IAsyncLifetime.DisposeAsync() => base.DisposeAsync().AsTask();
+
+    public async Task RefreshDateRelativeFixturesAsync()
+    {
+        if (string.IsNullOrWhiteSpace(ConnectionString))
+            return;
+
+        AssertTestDatabaseName(ConnectionString);
+
+        using var scope = Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var sueOpt = scope.ServiceProvider.GetRequiredService<IOptions<SueOptions>>().Value;
+        var today = sueOpt.Today();
+
+        var existing = await db.AbsenceRecords
+            .Where(a => a.StudentId == AbsentStudentId)
+            .ToListAsync();
+
+        if (existing.Count == 1 &&
+            existing[0].ClassId == AbsentStudentClassId &&
+            existing[0].DateOfAbsence == today &&
+            existing[0].LecturerId == AbsentStudentLecturerId &&
+            existing[0].SessionId == sueOpt.Absence.SessionId &&
+            existing[0].AbsenceTypeId == sueOpt.Absence.AbsenceTypeId)
+        {
+            return;
+        }
+
+        if (existing.Count > 0)
+            db.AbsenceRecords.RemoveRange(existing);
+
+        db.AbsenceRecords.Add(new AbsenceRecord
+        {
+            StudentId = AbsentStudentId,
+            ClassId = AbsentStudentClassId,
+            DateOfAbsence = today,
+            LecturerId = AbsentStudentLecturerId,
+            SessionId = sueOpt.Absence.SessionId,
+            AbsenceTypeId = sueOpt.Absence.AbsenceTypeId
+        });
+
+        await db.SaveChangesAsync();
+    }
+
     public async Task ResetAndStartElectionAsync()
     {
+        await RefreshDateRelativeFixturesAsync();
         var superToken = await LoginTokenAsync("superadmin@sue-test.local", "SuperTest!123");
         using var superClient = CreateAuthedClient(this, superToken);
         await superClient.PostAsync("/api/SuperAdmin/election/reset", null);
