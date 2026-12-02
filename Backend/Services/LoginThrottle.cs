@@ -15,6 +15,11 @@ public class LoginThrottle : ILoginThrottle
     private readonly int _maxFailedAttempts;
     private readonly TimeSpan _lockoutWindow;
 
+    // IMemoryCache.GetOrCreate is not atomic: concurrent first failures for one account could each create their own
+    // state and lose counts. Every read-modify-write of the per-account state happens under this lock (login
+    // failures are rare and the critical section is tiny, so one lock is enough).
+    private readonly object _sync = new();
+
     private sealed class FailedAttemptState
     {
         public int Count;
@@ -35,11 +40,11 @@ public class LoginThrottle : ILoginThrottle
     {
         retryAfterSeconds = 0;
         var key = KeyFor(email);
-        if (!_cache.TryGetValue(key, out FailedAttemptState? state) || state == null)
-            return false;
-
-        lock (state)
+        lock (_sync)
         {
+            if (!_cache.TryGetValue(key, out FailedAttemptState? state) || state == null)
+                return false;
+
             if (state.ExpiresAt <= DateTimeOffset.UtcNow)
             {
                 _cache.Remove(key);
@@ -54,20 +59,12 @@ public class LoginThrottle : ILoginThrottle
     public bool RecordFailure(string email, out long retryAfterSeconds)
     {
         var key = KeyFor(email);
-        var now = DateTimeOffset.UtcNow;
-        var state = _cache.GetOrCreate(key, entry =>
+        lock (_sync)
         {
-            var expiresAt = now.Add(_lockoutWindow);
-            entry.AbsoluteExpiration = expiresAt;
-            return new FailedAttemptState { Count = 0, ExpiresAt = expiresAt };
-        })!;
-
-        lock (state)
-        {
-            if (state.ExpiresAt <= now)
+            var now = DateTimeOffset.UtcNow;
+            if (!_cache.TryGetValue(key, out FailedAttemptState? state) || state == null || state.ExpiresAt <= now)
             {
-                state.Count = 0;
-                state.ExpiresAt = now.Add(_lockoutWindow);
+                state = new FailedAttemptState { Count = 0, ExpiresAt = now.Add(_lockoutWindow) };
                 _cache.Set(key, state, state.ExpiresAt);
             }
             state.Count++;
@@ -85,6 +82,9 @@ public class LoginThrottle : ILoginThrottle
 
     public void Clear(string email)
     {
-        _cache.Remove(KeyFor(email));
+        lock (_sync)
+        {
+            _cache.Remove(KeyFor(email));
+        }
     }
 }
