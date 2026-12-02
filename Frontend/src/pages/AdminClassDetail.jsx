@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate, useParams } from 'react-router-dom';
 import { getErrorMessage } from '../api/client';
 import {
@@ -46,13 +46,19 @@ export default function AdminClassDetail() {
   const [busy, setBusy] = useState(false);
   const [confirmPauseCount, setConfirmPauseCount] = useState(null);
 
+  // Only the latest load applies its results, so a slow background poll can't overwrite a newer reload.
+  const loadSeqRef = useRef(0);
+  useEffect(() => () => { loadSeqRef.current += 1; }, []);
+
   const load = useCallback(async () => {
     if (isWrongClass) return;
+    const seq = ++loadSeqRef.current;
     const [resultsRes, classesRes, studentsRes] = await Promise.allSettled([
       getClassResults(classId),
       getClasses(),
       getClassStudents(classId),
     ]);
+    if (seq !== loadSeqRef.current) return;
 
     if (studentsRes.status === 'fulfilled') setStudents(studentsRes.value);
     if (resultsRes.status === 'fulfilled') setResults(resultsRes.value);

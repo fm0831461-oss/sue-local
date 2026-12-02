@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getErrorMessage } from '../api/client';
 import { getCommittees, getMyNomination, getStage, nominate } from '../api/election';
@@ -17,7 +17,12 @@ export default function NominationPage() {
   const [loading, setLoading] = useState(true);
   const [confirmTarget, setConfirmTarget] = useState(null); // the committee pending confirmation
 
+  // Only the latest load applies its results, so a slow background poll can't overwrite a newer reload.
+  const loadSeqRef = useRef(0);
+  useEffect(() => () => { loadSeqRef.current += 1; }, []);
+
   const load = async (silent = false) => {
+    const seq = ++loadSeqRef.current;
     if (!silent) setLoading(true);
     try {
       const [committeesData, myNomData, stageData] = await Promise.all([
@@ -25,14 +30,16 @@ export default function NominationPage() {
         getMyNomination(),
         getStage(),
       ]);
+      if (seq !== loadSeqRef.current) return;
       setCommittees(committeesData);
       setMyNomination(myNomData);
       setStage(stageData);
       setLoadError('');
     } catch (err) {
+      if (seq !== loadSeqRef.current) return;
       if (!silent) setLoadError(getErrorMessage(err));
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) setLoading(false);
     }
   };
 
