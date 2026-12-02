@@ -1159,13 +1159,25 @@ public class SchoolElectionService : ISchoolElectionService
         return (true, $"{count} school positions announced.");
     }
 
+    private static bool IsExpiredVoting(Election elec) =>
+        IsVotingStage(elec.SchoolStage ?? NotStarted) && elec.SchoolDeadline.HasValue
+        && DateTime.UtcNow > elec.SchoolDeadline.Value.AddSeconds(GraceSeconds);
+
     public async Task AutoCloseExpiredAsync(long electionId)
     {
-        var elec = await _context.Elections.AsNoTracking().FirstOrDefaultAsync(e => e.Id == electionId);
-        if (elec == null) return;
-        var stage = elec.SchoolStage ?? NotStarted;
-        if (IsVotingStage(stage) && elec.SchoolDeadline.HasValue
-            && DateTime.UtcNow > elec.SchoolDeadline.Value.AddSeconds(GraceSeconds))
-            await CloseVotingAsync(electionId);
+        // Cheap check without the lock, so most timer ticks don't lock anything.
+        var seen = await _context.Elections.AsNoTracking().FirstOrDefaultAsync(e => e.Id == electionId);
+        if (seen == null || !IsExpiredVoting(seen)) return;
+
+        await WithStageLockAsync(electionId, async () =>
+        {
+            // Re-check under the exclusive lock: meanwhile the admin may have extended the timer, closed the voting
+            // or started another stage / round. Only close the voting that was seen expired, if it still is.
+            var now = await _context.Elections.AsNoTracking().FirstOrDefaultAsync(e => e.Id == electionId);
+            if (now == null || now.SchoolStage != seen.SchoolStage || now.SchoolRound != seen.SchoolRound
+                || now.SchoolDeadline != seen.SchoolDeadline || !IsExpiredVoting(now))
+                return (false, "The school voting changed meanwhile; not closing it.");
+            return await CloseVotingCoreAsync(electionId);
+        });
     }
 }
