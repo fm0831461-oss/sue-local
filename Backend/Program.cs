@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using SchoolElections.Common;
 using SchoolElections.Hubs;
@@ -25,8 +26,10 @@ builder.Services.AddSwaggerGen(c =>
 });
 builder.Services.AddMemoryCache();
 
-builder.Services.AddDbContext<AppDbContext>(options =>
-    options.UseSqlServer(builder.Configuration.GetConnectionString("SchoolElectionsDB")));
+// Settings are read when the services are first resolved (not while registering them), so configuration added
+// later - e.g. by WebApplicationFactory in the integration tests - is honored.
+builder.Services.AddDbContext<AppDbContext>((sp, options) =>
+    options.UseSqlServer(sp.GetRequiredService<IConfiguration>().GetConnectionString("SchoolElectionsDB")));
 
 builder.Services.Configure<SueOptions>(builder.Configuration.GetSection(SueOptions.SectionName));
 
@@ -51,13 +54,27 @@ builder.Services.AddCors(options =>
     });
 });
 
-var jwtSettings = builder.Configuration.GetSection("Jwt");
-var jwtKey = jwtSettings["Key"];
-if (string.IsNullOrWhiteSpace(jwtKey) || Encoding.UTF8.GetByteCount(jwtKey) < 32)
-{
-    throw new InvalidOperationException(
-        "Jwt:Key is missing or shorter than 32 bytes. Set Jwt__Key in the environment or configure it with dotnet user-secrets.");
-}
+// Fail fast at startup (before serving any request) when the signing key is missing or too short.
+builder.Services.AddOptions<JwtOptions>()
+    .BindConfiguration(JwtOptions.SectionName)
+    .Validate(o => JwtOptions.IsValidKey(o.Key), JwtOptions.InvalidKeyMessage)
+    .ValidateOnStart();
+
+builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+    .Configure<IOptions<JwtOptions>>((options, jwtOptions) =>
+    {
+        var jwt = jwtOptions.Value;   // validated: throws OptionsValidationException with the message above
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidateAudience = true,
+            ValidateLifetime = true,
+            ValidateIssuerSigningKey = true,
+            ValidIssuer = jwt.Issuer,
+            ValidAudience = jwt.Audience,
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwt.Key!))
+        };
+    });
 
 builder.Services.AddAuthentication(options =>
 {
@@ -66,17 +83,7 @@ builder.Services.AddAuthentication(options =>
 })
 .AddJwtBearer(options =>
 {
-    options.TokenValidationParameters = new TokenValidationParameters
-    {
-        ValidateIssuer = true,
-        ValidateAudience = true,
-        ValidateLifetime = true,
-        ValidateIssuerSigningKey = true,
-        ValidIssuer = jwtSettings["Issuer"],
-        ValidAudience = jwtSettings["Audience"],
-        IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey))
-    };
-
+    // TokenValidationParameters come from JwtOptions (configured above).
     options.Events = new JwtBearerEvents
     {
         // A student who is marked absent today (dbo.AbsenceRecords) is logged out on their next request.
@@ -108,8 +115,7 @@ builder.Services.AddAuthentication(options =>
 builder.Services.AddAuthorization();
 builder.Services.AddSignalR();
 
-var loginPermitLimit = Math.Max(1, builder.Configuration.GetValue<int?>("RateLimiting:LoginPermitLimit") ?? 100);
-var loginWindowSeconds = Math.Max(1, builder.Configuration.GetValue<int?>("RateLimiting:LoginWindowSeconds") ?? 60);
+builder.Services.AddOptions<LoginRateLimitOptions>().BindConfiguration(LoginRateLimitOptions.SectionName);
 
 builder.Services.AddRateLimiter(options =>
 {
@@ -129,10 +135,11 @@ builder.Services.AddRateLimiter(options =>
     options.AddPolicy("login", httpContext =>
     {
         var ip = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        var limits = httpContext.RequestServices.GetRequiredService<IOptions<LoginRateLimitOptions>>().Value;
         return RateLimitPartition.GetFixedWindowLimiter(ip, _ => new FixedWindowRateLimiterOptions
         {
-            PermitLimit = loginPermitLimit,
-            Window = TimeSpan.FromSeconds(loginWindowSeconds),
+            PermitLimit = Math.Max(1, limits.LoginPermitLimit),
+            Window = TimeSpan.FromSeconds(Math.Max(1, limits.LoginWindowSeconds)),
             QueueLimit = 0,
             AutoReplenishment = true
         });
