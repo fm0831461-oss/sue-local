@@ -55,6 +55,12 @@ coverage/
 Thumbs.db
 desktop.ini
 
+# Playwright E2E test outputs
+playwright-report/
+test-results/
+blob-report/
+playwright/.cache/
+
 # ==============================
 # Temporary Files
 # ==============================
