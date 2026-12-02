@@ -121,25 +121,57 @@ public class ClassElectionService : IClassElectionService
         if (readOnly) query = query.AsNoTracking();
         var all = await query.ToListAsync();
 
-        var added = false;
-        foreach (var committee in lk.AllCommittees)
+        if (HasMissingPhases(lk, all))
         {
-            if (all.Any(p => p.CommitteeId == committee.Id)) continue;
-            var phase = new Phase
-            {
-                ElectionId = electionId,
-                ClassId = classId,
-                CommitteeId = committee.Id,
-                StatusId = lk.NominationId,
-                RoundNo = 1
-            };
-            _context.Phases.Add(phase);
-            all.Add(phase);
-            added = true;
+            await CreateMissingPhasesAsync(electionId, classId, lk);
+            all = await query.ToListAsync();
         }
-        if (added) await _context.SaveChangesAsync();
 
         return BuildState(electionId, classId, lk, all);
+    }
+
+    private static bool HasMissingPhases(SueLookups lk, List<Phase> phases) =>
+        lk.AllCommittees.Any(c => phases.All(p => p.CommitteeId != c.Id));
+
+    // Creates the missing round-1 phases of one class. Runs under a transaction-owned init lock per (election, class)
+    // and re-checks after acquiring it, so concurrent first reads (dashboards, students) can't create duplicates.
+    // Uses the caller's transaction when there is one (the lock is then held until the caller commits).
+    private async Task CreateMissingPhasesAsync(long electionId, long classId, SueLookups lk)
+    {
+        var ownTx = _context.Database.CurrentTransaction == null
+            ? await _context.Database.BeginTransactionAsync()
+            : null;
+        try
+        {
+            await using var initLock = await _locks.AcquireTransactionLockAsync($"sue:phase-init:{electionId}:{classId}");
+            if (initLock == null)
+                throw new TimeoutException($"Timed out waiting to initialize the phases of class {classId}.");
+
+            var existing = await _context.Phases.AsNoTracking()
+                .Where(p => p.ElectionId == electionId && p.ClassId == classId && p.CommitteeId != null)
+                .Select(p => p.CommitteeId!.Value)
+                .ToListAsync();
+
+            var added = false;
+            foreach (var committee in lk.AllCommittees.Where(c => !existing.Contains(c.Id)))
+            {
+                _context.Phases.Add(new Phase
+                {
+                    ElectionId = electionId,
+                    ClassId = classId,
+                    CommitteeId = committee.Id,
+                    StatusId = lk.NominationId,
+                    RoundNo = 1
+                });
+                added = true;
+            }
+            if (added) await _context.SaveChangesAsync();
+            if (ownTx != null) await ownTx.CommitAsync();
+        }
+        finally
+        {
+            if (ownTx != null) await ownTx.DisposeAsync();
+        }
     }
 
     private async Task<Dictionary<long, ClassState>> LoadClassStatesAsync(long electionId, List<TblClass> classes)
@@ -159,27 +191,13 @@ public class ClassElectionService : IClassElectionService
                 list.Add(p);
         }
 
-        var added = false;
-        foreach (var cls in classes)
+        foreach (var cls in classes.Where(c => HasMissingPhases(lk, byClass[c.Id])))
         {
-            var list = byClass[cls.Id];
-            foreach (var committee in lk.AllCommittees)
-            {
-                if (list.Any(p => p.CommitteeId == committee.Id)) continue;
-                var phase = new Phase
-                {
-                    ElectionId = electionId,
-                    ClassId = cls.Id,
-                    CommitteeId = committee.Id,
-                    StatusId = lk.NominationId,
-                    RoundNo = 1
-                };
-                _context.Phases.Add(phase);
-                list.Add(phase);
-                added = true;
-            }
+            await CreateMissingPhasesAsync(electionId, cls.Id, lk);
+            byClass[cls.Id] = await _context.Phases.AsNoTracking()
+                .Where(p => p.ElectionId == electionId && p.ClassId == cls.Id)
+                .ToListAsync();
         }
-        if (added) await _context.SaveChangesAsync();
 
         return classes.ToDictionary(c => c.Id, c => BuildState(electionId, c.Id, lk, byClass[c.Id]));
     }
