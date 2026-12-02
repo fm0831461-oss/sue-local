@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using SchoolElections.Models;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace SchoolElections.Services;
 
@@ -60,6 +62,8 @@ public class StudentService : IStudentService
     public async Task<AppUser?> AuthenticateAsync(string email, string password)
     {
         var normalizedEmail = (email ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(normalizedEmail) || string.IsNullOrEmpty(password)) return null;
+
         // Login table is used ONLY for authentication. Never use Account.Email for login.
         var login = await _context.Logins.AsNoTracking()
             .FirstOrDefaultAsync(l => l.Email == normalizedEmail && l.StatusId == 1);
@@ -70,7 +74,7 @@ public class StudentService : IStudentService
         {
             ok = login.PasswordHash.StartsWith("$2")
                 ? BCrypt.Net.BCrypt.Verify(password, login.PasswordHash)
-                : password == login.PasswordHash;
+                : ConstantTimeEquals(password, login.PasswordHash);
         }
         catch
         {
@@ -158,6 +162,14 @@ public class StudentService : IStudentService
             ClassName = className,
             HasMultipleClasses = hasMultipleClasses
         };
+    }
+
+    // Constant-time comparison for legacy non-BCrypt passwords without leaking length via timing.
+    private static bool ConstantTimeEquals(string provided, string stored)
+    {
+        var a = SHA256.HashData(Encoding.UTF8.GetBytes(provided));
+        var b = SHA256.HashData(Encoding.UTF8.GetBytes(stored));
+        return CryptographicOperations.FixedTimeEquals(a, b);
     }
 
     // ------------------------------------------------------------------ absence = blocked

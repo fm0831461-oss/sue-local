@@ -22,6 +22,9 @@ public class AuthController : ControllerBase
     [EnableRateLimiting("login")]
     public async Task<IActionResult> Login(LoginRequestDto request)
     {
+        if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrEmpty(request.Password))
+            return BadRequest(new { message = "Email and password are required." });
+
         var user = await _students.AuthenticateAsync(request.Email, request.Password);
         if (user == null) return Unauthorized("Invalid email or password.");
 

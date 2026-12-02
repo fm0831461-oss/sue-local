@@ -1,9 +1,16 @@
+using System.ComponentModel.DataAnnotations;
+
 namespace SchoolElections.DTOs;
 
 // ---- auth
 public class LoginRequestDto
 {
+    [Required]
+    [StringLength(256, MinimumLength = 1)]
     public string Email { get; set; } = null!;
+
+    [Required]
+    [StringLength(256, MinimumLength = 1)]
     public string Password { get; set; } = null!;
 }
 
