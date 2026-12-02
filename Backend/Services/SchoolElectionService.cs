@@ -509,6 +509,12 @@ public class SchoolElectionService : ISchoolElectionService
 
     public async Task<(bool success, string message)> NominateAsync(long studentId, long electionId)
     {
+        if (await _students.IsBlockedAsync(studentId)) return (false, "You are marked absent today, so you can't nominate.");
+
+        await using var tx = await _context.Database.BeginTransactionAsync();
+        await using var appLock = await _locks.AcquireTransactionLockAsync($"sue:nominate:school:{electionId}");
+        if (appLock == null) return (false, "Could not process your nomination right now. Please try again.");
+
         var (ctx, error) = await LoadAsync(electionId);
         if (ctx == null) return (false, error!);
 
@@ -516,7 +522,6 @@ public class SchoolElectionService : ISchoolElectionService
         if (stage != SecretaryNomination && stage != AssistantNomination)
             return (false, "Nomination is not open right now.");
         if (!IsOpen(ctx, false)) return (false, "The nomination time is over.");
-        if (await _students.IsBlockedAsync(studentId)) return (false, "You are marked absent today, so you can't nominate.");
 
         var me = ctx.Pool.FirstOrDefault(p => p.StudentId == studentId);
         if (me == null) return (false, "Only the class Secretary and Assistant Secretary winners can take part in this round.");
@@ -539,17 +544,23 @@ public class SchoolElectionService : ISchoolElectionService
 
         await AddNomineeAsync(ctx, committee.Id, me.StudentId);
         await _context.SaveChangesAsync();
+        await tx.CommitAsync();
         return (true, isSecretary ? "You are now a candidate for school Secretary." : "You are now a candidate for school Assistant Secretary.");
     }
 
     public async Task<(bool success, string message)> NominateCommitteeAsync(long studentId, long electionId, long committeeId)
     {
+        if (await _students.IsBlockedAsync(studentId)) return (false, "You are marked absent today, so you can't nominate.");
+
+        await using var tx = await _context.Database.BeginTransactionAsync();
+        await using var appLock = await _locks.AcquireTransactionLockAsync($"sue:nominate:school:{electionId}");
+        if (appLock == null) return (false, "Could not process your nomination right now. Please try again.");
+
         var (ctx, error) = await LoadAsync(electionId);
         if (ctx == null) return (false, error!);
 
         if (ctx.Stage != CommitteesNomination) return (false, "Nomination for the school committees is not open right now.");
         if (!IsOpen(ctx, false)) return (false, "The nomination time is over.");
-        if (await _students.IsBlockedAsync(studentId)) return (false, "You are marked absent today, so you can't nominate.");
 
         var me = ctx.Pool.FirstOrDefault(p => p.StudentId == studentId);
         if (me == null) return (false, "Only the class Secretary and Assistant Secretary winners can take part in this round.");
@@ -569,6 +580,7 @@ public class SchoolElectionService : ISchoolElectionService
 
         await AddNomineeAsync(ctx, committeeId, me.StudentId);
         await _context.SaveChangesAsync();
+        await tx.CommitAsync();
         return (true, $"You are now a candidate for {committee.StatusName}.");
     }
 

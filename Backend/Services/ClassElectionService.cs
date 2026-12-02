@@ -403,6 +403,11 @@ public class ClassElectionService : IClassElectionService
         if (await _students.IsBlockedAsync(studentId))
             return (false, "You are marked absent today, so you can't nominate.");
 
+        await using var tx = await _context.Database.BeginTransactionAsync();
+        await using var appLock = await _locks.AcquireTransactionLockAsync($"sue:nominate:class:{electionId}:{classId}");
+        if (appLock == null)
+            return (false, "Could not process your nomination right now. Please try again.");
+
         var st = await LoadStateAsync(electionId, classId);
         if (st.Finished || st.PhaseName != "Nomination")
             return (false, "Nomination is not open for your class right now.");
@@ -443,6 +448,7 @@ public class ClassElectionService : IClassElectionService
             IsWinner = false
         });
         await _context.SaveChangesAsync();
+        await tx.CommitAsync();
         return (true, "Nomination successful.");
     }
 
