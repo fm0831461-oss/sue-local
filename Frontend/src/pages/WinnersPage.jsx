@@ -9,8 +9,9 @@ export default function WinnersPage() {
   const announced = Boolean(data?.announced);
   const winners = data?.winners || [];
 
-  // Waiting for the announcement: check again every 5 seconds until the winners appear.
-  useAutoRefresh(loadResults, 5000, !loading && !announced && !error);
+  // Waiting for the announcement: check again every 5 seconds (while the tab is visible) until the winners appear.
+  // Keep polling while an error is shown, so a temporary failure recovers by itself.
+  useAutoRefresh(loadResults, 5000, !loading && !announced);
 
   if (loading) return <LoadingState message="Loading results..." variant="cards" />;
   if (error) return <ErrorState title="Results" message={error} onRefresh={loadResults} />;
