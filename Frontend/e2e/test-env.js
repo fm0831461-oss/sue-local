@@ -1,6 +1,7 @@
 // Single source of truth for where the E2E suite runs.
 // Playwright (playwright.config.js -> webServer) starts its OWN backend and vite dev server on these ports, so the
 // browser and the API helpers can only ever talk to a backend that uses the validated *_Test database.
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -30,7 +31,9 @@ export function resolveDotnetBin() {
   return fs.existsSync(userDotnet) ? userDotnet : 'dotnet';
 }
 
-// Returns the test connection string, or throws when it is missing or does not target a database ending in _Test.
+// Quick pre-check: returns the test connection string, or throws when it is missing or ANY catalog value in it
+// (Database= / Initial Catalog=, possibly repeated) does not end with _Test. The authoritative check is
+// validateEffectiveTestDatabase() below, which asks SqlClient itself.
 export function requireTestConnectionString() {
   const connStr = process.env.ConnectionStrings__SchoolElectionsDB;
   if (!connStr) {
@@ -38,14 +41,32 @@ export function requireTestConnectionString() {
       'ConnectionStrings__SchoolElectionsDB is not set. Source your test env file (e.g. set -a; source ~/.sue-e2e/env; set +a) before running E2E tests.'
     );
   }
-  const match = /(?:Database|Initial Catalog)\s*=\s*([^;]+)/i.exec(connStr);
-  const dbName = match ? match[1].trim() : '';
-  if (!dbName || !dbName.endsWith('_Test')) {
+  const names = [...connStr.matchAll(/(?:^|;)\s*(?:Database|Initial\s+Catalog)\s*=\s*([^;]*)/gi)].map((m) => m[1].trim());
+  const bad = names.length === 0 ? '' : names.find((n) => !n.endsWith('_Test'));
+  if (names.length === 0 || bad !== undefined) {
     throw new Error(
-      `REFUSING TO RUN E2E TESTS: Database '${dbName}' in ConnectionStrings__SchoolElectionsDB does not end with '_Test'.`
+      `REFUSING TO RUN E2E TESTS: Database '${bad ?? ''}' in ConnectionStrings__SchoolElectionsDB does not end with '_Test'.`
     );
   }
   return connStr;
+}
+
+// Authoritative guard, run synchronously before Playwright starts any server: the E2E seeder resolves the
+// EFFECTIVE catalog with SqlConnectionStringBuilder (exactly what the backend's SqlClient will use) and exits
+// non-zero unless it ends with _Test. It never touches the database in this mode.
+export function validateEffectiveTestDatabase() {
+  const seederProj = path.join(repoRoot, 'Tests', 'SchoolElections.E2ESeeder', 'SchoolElections.E2ESeeder.csproj');
+  try {
+    execFileSync(resolveDotnetBin(), ['run', '--project', seederProj, '--', '--validate-only'], {
+      cwd: repoRoot,
+      env: process.env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      encoding: 'utf8',
+    });
+  } catch (err) {
+    const reason = `${err.stderr || ''}${err.stdout || ''}`.trim().split('\n').filter(Boolean).slice(-3).join(' ');
+    throw new Error(`REFUSING TO RUN E2E TESTS: the test database check failed. ${reason || err.message}`);
+  }
 }
 
 export function requireJwtKey() {

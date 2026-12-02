@@ -13,6 +13,7 @@ import {
   requireJwtKey,
   requireTestConnectionString,
   resolveDotnetBin,
+  validateEffectiveTestDatabase,
 } from './e2e/test-env.js';
 
 function findCachedChromium() {
@@ -35,6 +36,8 @@ function findCachedChromium() {
 // Refuse to start anything unless the connection string targets a *_Test database.
 const testConnectionString = requireTestConnectionString();
 const jwtKey = requireJwtKey();
+// The config is loaded again inside each worker process; the servers were already guarded by the main process.
+if (!process.env.TEST_WORKER_INDEX) validateEffectiveTestDatabase();
 
 const executablePath = findCachedChromium();
 

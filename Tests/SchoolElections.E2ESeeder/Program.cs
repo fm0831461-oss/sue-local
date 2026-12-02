@@ -61,11 +61,29 @@ if (string.IsNullOrWhiteSpace(connStr))
     return 1;
 }
 
-var csb = new SqlConnectionStringBuilder(connStr);
+// SqlConnectionStringBuilder resolves the EFFECTIVE catalog exactly like SqlClient does (synonyms such as
+// "Database" / "Initial Catalog", repeated keys), so this is the authoritative guard.
+SqlConnectionStringBuilder csb;
+try
+{
+    csb = new SqlConnectionStringBuilder(connStr);
+}
+catch (Exception ex) when (ex is ArgumentException or FormatException or KeyNotFoundException)
+{
+    Console.Error.WriteLine("REFUSING TO RUN: ConnectionStrings__SchoolElectionsDB is not a valid SQL Server connection string.");
+    return 2;
+}
 if (string.IsNullOrWhiteSpace(csb.InitialCatalog) || !csb.InitialCatalog.EndsWith("_Test", StringComparison.Ordinal))
 {
     Console.Error.WriteLine($"REFUSING TO RUN: Database name '{csb.InitialCatalog}' does not end with '_Test'.");
     return 2;
+}
+
+// Used by the Playwright config before it starts any server: only check, never touch the database.
+if (args.Contains("--validate-only"))
+{
+    Console.WriteLine($"OK: the effective database '{csb.InitialCatalog}' ends with '_Test'.");
+    return 0;
 }
 
 var reset = args.Contains("--reset");
