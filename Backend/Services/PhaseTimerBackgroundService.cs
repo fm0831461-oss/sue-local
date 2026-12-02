@@ -81,7 +81,16 @@ public class PhaseTimerBackgroundService : BackgroundService
 
                     if ((now - deadline).TotalSeconds >= graceSeconds)
                     {
-                        await classes.CloseVotingIfStillOpenAsync(classId, electionId.Value, deadline);
+                        try
+                        {
+                            await classes.CloseVotingIfStillOpenAsync(classId, electionId.Value, deadline);
+                        }
+                        catch (ElectionBusyException ex)
+                        {
+                            // The class is busy with another change: try again on the next tick, keep the other classes going.
+                            _logger.LogWarning(ex, "Auto-close of class {ClassId} postponed: the class is busy", classId);
+                            continue;
+                        }
                         _warned.Remove(classId);
                         _closingNow.Remove(classId);
                     }

@@ -112,3 +112,42 @@ public static class RaceTestFactory
         }));
     }
 }
+
+// Holds a SQL Server application lock from a separate connection (as another request would), so a test can make
+// the app wait for that lock. Dispose (or CommitAsync) releases it.
+public sealed class ExternalAppLock : IAsyncDisposable
+{
+    private readonly Microsoft.Data.SqlClient.SqlConnection _conn;
+    private readonly Microsoft.Data.SqlClient.SqlTransaction _tx;
+
+    private ExternalAppLock(Microsoft.Data.SqlClient.SqlConnection conn, Microsoft.Data.SqlClient.SqlTransaction tx)
+    {
+        _conn = conn;
+        _tx = tx;
+    }
+
+    public Microsoft.Data.SqlClient.SqlConnection Connection => _conn;
+    public Microsoft.Data.SqlClient.SqlTransaction Transaction => _tx;
+
+    public static async Task<ExternalAppLock> AcquireAsync(string connectionString, string resource)
+    {
+        TestWebAppFactory.AssertTestDatabaseName(connectionString);
+        var conn = new Microsoft.Data.SqlClient.SqlConnection(connectionString);
+        await conn.OpenAsync();
+        var tx = (Microsoft.Data.SqlClient.SqlTransaction)await conn.BeginTransactionAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = "DECLARE @rc int; EXEC @rc = sp_getapplock @Resource = @res, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 5000; SELECT @rc;";
+        cmd.Parameters.AddWithValue("@res", resource);
+        var rc = Convert.ToInt32(await cmd.ExecuteScalarAsync());
+        if (rc < 0) throw new InvalidOperationException($"Could not take test lock {resource}: {rc}");
+        return new ExternalAppLock(conn, tx);
+    }
+
+    public Task CommitAsync() => _tx.CommitAsync();
+
+    public async ValueTask DisposeAsync()
+    {
+        try { await _tx.DisposeAsync(); } finally { await _conn.DisposeAsync(); }
+    }
+}

@@ -17,8 +17,9 @@ public interface IDbLockService
     // Acquires a lock tied to the current database transaction (SQL Server sp_getapplock), held until commit/rollback.
     // Shared locks are compatible with each other and block (and are blocked by) Exclusive locks on the same resource.
     // Falls back to an in-process keyed semaphore for non-SQL-Server test providers (where Shared behaves as Exclusive).
-    // Returns null when the lock could not be acquired within timeoutMs.
-    Task<IAsyncDisposable?> AcquireTransactionLockAsync(string resource, int timeoutMs = 5000, DbLockMode mode = DbLockMode.Exclusive);
+    // Throws ElectionBusyException when the lock could not be acquired within timeoutMs (or SQL Server chose this
+    // request as a deadlock victim), which the API turns into a retryable 503.
+    Task<IAsyncDisposable> AcquireTransactionLockAsync(string resource, int timeoutMs = 5000, DbLockMode mode = DbLockMode.Exclusive);
 }
 
 public class DbLockService : IDbLockService
@@ -31,7 +32,7 @@ public class DbLockService : IDbLockService
         _context = context;
     }
 
-    public async Task<IAsyncDisposable?> AcquireTransactionLockAsync(string resource, int timeoutMs = 5000, DbLockMode mode = DbLockMode.Exclusive)
+    public async Task<IAsyncDisposable> AcquireTransactionLockAsync(string resource, int timeoutMs = 5000, DbLockMode mode = DbLockMode.Exclusive)
     {
         if (_context.Database.IsSqlServer())
         {
@@ -75,11 +76,12 @@ public class DbLockService : IDbLockService
 
             await cmd.ExecuteNonQueryAsync();
             var rc = rcParam.Value is int code ? code : Convert.ToInt32(rcParam.Value);
-            return rc >= 0 ? NoOpAsyncDisposable.Instance : null;
+            if (rc < 0) throw new ElectionBusyException(resource);
+            return NoOpAsyncDisposable.Instance;
         }
 
         var sem = InProcessLocks.GetOrAdd(resource, _ => new SemaphoreSlim(1, 1));
-        if (!await sem.WaitAsync(timeoutMs)) return null;
+        if (!await sem.WaitAsync(timeoutMs)) throw new ElectionBusyException(resource);
         return new SemaphoreReleaser(sem);
     }
 

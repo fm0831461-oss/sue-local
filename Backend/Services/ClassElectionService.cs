@@ -145,8 +145,6 @@ public class ClassElectionService : IClassElectionService
         try
         {
             await using var initLock = await _locks.AcquireTransactionLockAsync($"sue:phase-init:{electionId}:{classId}");
-            if (initLock == null)
-                throw new TimeoutException($"Timed out waiting to initialize the phases of class {classId}.");
 
             var existing = await _context.Phases.AsNoTracking()
                 .Where(p => p.ElectionId == electionId && p.ClassId == classId && p.CommitteeId != null)
@@ -447,11 +445,7 @@ public class ClassElectionService : IClassElectionService
 
         await using var tx = await _context.Database.BeginTransactionAsync();
         await using var stageLock = await _locks.AcquireTransactionLockAsync(StageLockKey(electionId, classId), mode: DbLockMode.Shared);
-        if (stageLock == null)
-            return (false, "Could not process your nomination right now. Please try again.");
         await using var appLock = await _locks.AcquireTransactionLockAsync($"sue:nominate:class:{electionId}:{classId}");
-        if (appLock == null)
-            return (false, "Could not process your nomination right now. Please try again.");
 
         var st = await LoadStateAsync(electionId, classId);
         if (st.Finished || st.PhaseName != "Nomination")
@@ -648,11 +642,7 @@ public class ClassElectionService : IClassElectionService
         await using (var tx = await _context.Database.BeginTransactionAsync())
         {
             await using var stageLock = await _locks.AcquireTransactionLockAsync(StageLockKey(electionId, classId), mode: DbLockMode.Shared);
-            if (stageLock == null)
-                return new SubmitVoteResponseDto { Success = false, Message = "Could not process your vote right now. Please try again." };
             await using var appLock = await _locks.AcquireTransactionLockAsync($"sue:vote:class:{electionId}:{classId}:{studentId}");
-            if (appLock == null)
-                return new SubmitVoteResponseDto { Success = false, Message = "Could not process your vote right now. Please try again." };
 
             var st = await LoadStateAsync(electionId, classId);
             if (st.PhaseName != "Voting")
@@ -878,7 +868,6 @@ public class ClassElectionService : IClassElectionService
         await using (var tx = await _context.Database.BeginTransactionAsync())
         {
             await using var stageLock = await _locks.AcquireTransactionLockAsync(StageLockKey(electionId, classId), mode: DbLockMode.Exclusive);
-            if (stageLock == null) return (false, "This class is busy right now. Please try again in a moment.");
 
             result = await action();
             // Commit failed outcomes too: some of them persist partial state on purpose (e.g. clearing winners on a tie).

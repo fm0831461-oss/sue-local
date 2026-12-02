@@ -196,7 +196,6 @@ public class SchoolElectionService : ISchoolElectionService
     {
         await using var tx = await _context.Database.BeginTransactionAsync();
         await using var stageLock = await _locks.AcquireTransactionLockAsync(StageLockKey(electionId), mode: DbLockMode.Exclusive);
-        if (stageLock == null) return (false, "The school round is busy right now. Please try again in a moment.");
 
         var result = await action();
         // Commit failed outcomes too: some of them persist partial state on purpose (as before, when each
@@ -521,9 +520,7 @@ public class SchoolElectionService : ISchoolElectionService
 
         await using var tx = await _context.Database.BeginTransactionAsync();
         await using var stageLock = await _locks.AcquireTransactionLockAsync(StageLockKey(electionId), mode: DbLockMode.Shared);
-        if (stageLock == null) return (false, "Could not process your nomination right now. Please try again.");
         await using var appLock = await _locks.AcquireTransactionLockAsync($"sue:nominate:school:{electionId}");
-        if (appLock == null) return (false, "Could not process your nomination right now. Please try again.");
 
         var (ctx, error) = await LoadAsync(electionId);
         if (ctx == null) return (false, error!);
@@ -564,9 +561,7 @@ public class SchoolElectionService : ISchoolElectionService
 
         await using var tx = await _context.Database.BeginTransactionAsync();
         await using var stageLock = await _locks.AcquireTransactionLockAsync(StageLockKey(electionId), mode: DbLockMode.Shared);
-        if (stageLock == null) return (false, "Could not process your nomination right now. Please try again.");
         await using var appLock = await _locks.AcquireTransactionLockAsync($"sue:nominate:school:{electionId}");
-        if (appLock == null) return (false, "Could not process your nomination right now. Please try again.");
 
         var (ctx, error) = await LoadAsync(electionId);
         if (ctx == null) return (false, error!);
@@ -602,9 +597,7 @@ public class SchoolElectionService : ISchoolElectionService
 
         await using var tx = await _context.Database.BeginTransactionAsync();
         await using var stageLock = await _locks.AcquireTransactionLockAsync(StageLockKey(electionId), mode: DbLockMode.Shared);
-        if (stageLock == null) return (false, "Could not process your vote right now. Please try again.");
         await using var appLock = await _locks.AcquireTransactionLockAsync($"sue:vote:school:{electionId}:{studentId}");
-        if (appLock == null) return (false, "Could not process your vote right now. Please try again.");
 
         var (ctx, error) = await LoadAsync(electionId);
         if (ctx == null) return (false, error!);
@@ -644,9 +637,7 @@ public class SchoolElectionService : ISchoolElectionService
 
         await using var tx = await _context.Database.BeginTransactionAsync();
         await using var stageLock = await _locks.AcquireTransactionLockAsync(StageLockKey(electionId), mode: DbLockMode.Shared);
-        if (stageLock == null) return (false, "Could not process your vote right now. Please try again.");
         await using var appLock = await _locks.AcquireTransactionLockAsync($"sue:vote:school:{electionId}:{studentId}");
-        if (appLock == null) return (false, "Could not process your vote right now. Please try again.");
 
         var (ctx, error) = await LoadAsync(electionId);
         if (ctx == null) return (false, error!);
@@ -914,9 +905,7 @@ public class SchoolElectionService : ISchoolElectionService
         // while this assigns them to another, leaving them nominated twice.
         await using var tx = await _context.Database.BeginTransactionAsync();
         await using var stageLock = await _locks.AcquireTransactionLockAsync(StageLockKey(electionId), mode: DbLockMode.Shared);
-        if (stageLock == null) return (false, "The school round is busy right now. Please try again in a moment.");
         await using var appLock = await _locks.AcquireTransactionLockAsync($"sue:nominate:school:{electionId}");
-        if (appLock == null) return (false, "The school round is busy right now. Please try again in a moment.");
 
         var result = await AssignRemainingCoreAsync(electionId);
         await tx.CommitAsync();

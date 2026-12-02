@@ -177,6 +177,17 @@ app.UseExceptionHandler(errorApp => errorApp.Run(async context =>
     var ex = context.Features.Get<IExceptionHandlerFeature>()?.Error;
     var logger = context.RequestServices.GetRequiredService<ILogger<Program>>();
 
+    if (ex is ElectionBusyException)
+    {
+        // A lock wait timed out: safe to retry. Nothing was committed (the transaction was rolled back).
+        logger.LogWarning(ex, "Lock timeout on {Method} {Path}", context.Request.Method, context.Request.Path);
+        context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+        context.Response.Headers.RetryAfter = "2";
+        context.Response.ContentType = "application/json";
+        await context.Response.WriteAsJsonAsync(new { message = ElectionBusyException.UserMessage });
+        return;
+    }
+
     if (ex is NoActiveElectionException or SueConfigException)
     {
         context.Response.StatusCode = StatusCodes.Status409Conflict;

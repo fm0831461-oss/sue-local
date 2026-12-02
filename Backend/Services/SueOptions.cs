@@ -58,6 +58,15 @@ public class SueConfigException : Exception
     public SueConfigException(string message) : base(message) { }
 }
 
+// Thrown when a database lock (DbLockService) can't be acquired in time: the election is busy with another change.
+// The API answers 503 with a "try again" message (see the exception handler in Program.cs).
+public class ElectionBusyException : Exception
+{
+    public const string UserMessage = "The election is busy right now. Please try again in a moment.";
+
+    public ElectionBusyException(string resource) : base($"Timed out waiting for lock '{resource}'.") { }
+}
+
 // Thrown when an operation requires an active election but none exists.
 public class NoActiveElectionException : InvalidOperationException
 {
