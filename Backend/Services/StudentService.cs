@@ -33,6 +33,7 @@ public interface IStudentService
     Task<HashSet<long>> AbsentTodayIdsAsync();
     Task<List<StudentInfo>> AllStudentsOfClassAsync(long classId);
     Task<List<StudentInfo>> EligibleStudentsOfClassAsync(long classId);
+    Task<Dictionary<long, List<StudentInfo>>> EligibleStudentsByClassAsync(IEnumerable<long> classIds);
     Task<StudentInfo?> FindStudentAsync(long studentId);
     Task<(bool success, string message)> BlockAsync(long classId, long studentId, long adminId);
     Task<(bool success, string message)> UnblockAsync(long classId, long studentId, long adminId);
@@ -296,6 +297,27 @@ public class StudentService : IStudentService
         var absent = await AbsentTodayIdsAsync();
         var all = await AllStudentsOfClassAsync(classId);
         return all.Where(s => s.AccountActive && !absent.Contains(s.Id)).ToList();
+    }
+
+    // Batch version of EligibleStudentsOfClassAsync across multiple classes (one student query + one absence lookup).
+    public async Task<Dictionary<long, List<StudentInfo>>> EligibleStudentsByClassAsync(IEnumerable<long> classIds)
+    {
+        var ids = classIds.Distinct().ToList();
+        var result = ids.ToDictionary(id => id, _ => new List<StudentInfo>());
+        if (ids.Count == 0) return result;
+
+        var absent = await AbsentTodayIdsAsync();
+        var rows = await (await StudentQueryAsync())
+            .Where(s => ids.Contains(s.ClassId) && s.AccountActive)
+            .OrderBy(s => s.FullName)
+            .ToListAsync();
+
+        foreach (var s in rows)
+        {
+            if (absent.Contains(s.Id)) continue;
+            result[s.ClassId].Add(s);
+        }
+        return result;
     }
 
     // Classes that really have students (graduates / trainees are left out).

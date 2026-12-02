@@ -137,6 +137,53 @@ public class ClassElectionService : IClassElectionService
         }
         if (added) await _context.SaveChangesAsync();
 
+        return BuildState(electionId, classId, lk, all);
+    }
+
+    private async Task<Dictionary<long, ClassState>> LoadClassStatesAsync(long electionId, List<TblClass> classes)
+    {
+        var lk = await _lookups.GetAsync();
+        var classIds = classes.Select(c => c.Id).ToList();
+        if (classIds.Count == 0) return new Dictionary<long, ClassState>();
+
+        var allPhases = await _context.Phases
+            .Where(p => p.ElectionId == electionId && p.ClassId != null && classIds.Contains(p.ClassId.Value))
+            .ToListAsync();
+
+        var byClass = classIds.ToDictionary(id => id, _ => new List<Phase>());
+        foreach (var p in allPhases)
+        {
+            if (p.ClassId != null && byClass.TryGetValue(p.ClassId.Value, out var list))
+                list.Add(p);
+        }
+
+        var added = false;
+        foreach (var cls in classes)
+        {
+            var list = byClass[cls.Id];
+            foreach (var committee in lk.AllCommittees)
+            {
+                if (list.Any(p => p.CommitteeId == committee.Id)) continue;
+                var phase = new Phase
+                {
+                    ElectionId = electionId,
+                    ClassId = cls.Id,
+                    CommitteeId = committee.Id,
+                    StatusId = lk.NominationId,
+                    RoundNo = 1
+                };
+                _context.Phases.Add(phase);
+                list.Add(phase);
+                added = true;
+            }
+        }
+        if (added) await _context.SaveChangesAsync();
+
+        return classes.ToDictionary(c => c.Id, c => BuildState(electionId, c.Id, lk, byClass[c.Id]));
+    }
+
+    private static ClassState BuildState(long electionId, long classId, SueLookups lk, List<Phase> all)
+    {
         var st = new ClassState { ElectionId = electionId, ClassId = classId, Lk = lk, All = all };
         st.Current = all
             .Where(p => p.CommitteeId != null)
@@ -651,34 +698,80 @@ public class ClassElectionService : IClassElectionService
 
     // ============================================================ admin: overview
 
-    public async Task<List<ClassOverviewDto>> GetClassesOverviewAsync(long electionId)
+    private async Task<List<(TblClass Cls, ClassState State, int TotalStudents, int VotedCount)>> LoadClassTurnoutRowsAsync(long electionId)
     {
         var classes = await _students.ElectionClassesAsync();
-        var result = new List<ClassOverviewDto>();
+        if (classes.Count == 0) return new List<(TblClass, ClassState, int, int)>();
 
+        var classIds = classes.Select(c => c.Id).ToList();
+        var states = await LoadClassStatesAsync(electionId, classes);
+        var eligibleByClass = await _students.EligibleStudentsByClassAsync(classIds);
+
+        var targetPhasesByClass = new Dictionary<long, List<long>>(classes.Count);
+        var allTargetPhaseIds = new List<long>();
         foreach (var cls in classes)
         {
-            var st = await LoadStateAsync(electionId, cls.Id);
-            var eligible = await _students.EligibleStudentsOfClassAsync(cls.Id);
-            var voters = await VotersAsync(await VotePhaseIdsAsync(st));
-            var voted = eligible.Count(s => voters.Contains(s.Id));
-
-            result.Add(new ClassOverviewDto
-            {
-                ClassId = cls.Id,
-                ClassName = cls.ClassName ?? $"Class {cls.Id}",
-                Phase = st.PhaseName,
-                Stage = st.Stage,
-                StageLabel = Label(st.Stage),
-                StageNumber = NumberOf(st.Stage),
-                TotalStudents = eligible.Count,
-                VotedCount = voted,
-                NotVotedCount = eligible.Count - voted,
-                NominationDeadline = st.StagePhases.Max(p => p.NominationDeadline),
-                VotingDeadline = st.StagePhases.Max(p => p.VotingDeadline)
-            });
+            var st = states[cls.Id];
+            var voting = st.StagePhases.Where(p => p.StatusId == st.Lk.VotingId).Select(p => p.Id).ToList();
+            var target = voting.Count > 0 ? voting : st.StagePhases.Select(p => p.Id).ToList();
+            targetPhasesByClass[cls.Id] = target;
+            allTargetPhaseIds.AddRange(target);
         }
-        return result;
+
+        var votersByPhase = new Dictionary<long, HashSet<long>>();
+        if (allTargetPhaseIds.Count > 0)
+        {
+            var votePairs = await _context.Votes.AsNoTracking()
+                .Where(v => v.PhaseId != null && allTargetPhaseIds.Contains(v.PhaseId.Value) && v.VoterId != null)
+                .Select(v => new { PhaseId = v.PhaseId!.Value, VoterId = v.VoterId!.Value })
+                .Distinct()
+                .ToListAsync();
+
+            foreach (var vp in votePairs)
+            {
+                if (!votersByPhase.TryGetValue(vp.PhaseId, out var set))
+                {
+                    set = new HashSet<long>();
+                    votersByPhase[vp.PhaseId] = set;
+                }
+                set.Add(vp.VoterId);
+            }
+        }
+
+        var rows = new List<(TblClass, ClassState, int, int)>(classes.Count);
+        foreach (var cls in classes)
+        {
+            var st = states[cls.Id];
+            var eligible = eligibleByClass[cls.Id];
+            var voters = new HashSet<long>();
+            foreach (var pid in targetPhasesByClass[cls.Id])
+            {
+                if (votersByPhase.TryGetValue(pid, out var phaseVoters))
+                    voters.UnionWith(phaseVoters);
+            }
+            var voted = eligible.Count(s => voters.Contains(s.Id));
+            rows.Add((cls, st, eligible.Count, voted));
+        }
+        return rows;
+    }
+
+    public async Task<List<ClassOverviewDto>> GetClassesOverviewAsync(long electionId)
+    {
+        var rows = await LoadClassTurnoutRowsAsync(electionId);
+        return rows.Select(r => new ClassOverviewDto
+        {
+            ClassId = r.Cls.Id,
+            ClassName = r.Cls.ClassName ?? $"Class {r.Cls.Id}",
+            Phase = r.State.PhaseName,
+            Stage = r.State.Stage,
+            StageLabel = Label(r.State.Stage),
+            StageNumber = NumberOf(r.State.Stage),
+            TotalStudents = r.TotalStudents,
+            VotedCount = r.VotedCount,
+            NotVotedCount = r.TotalStudents - r.VotedCount,
+            NominationDeadline = r.State.StagePhases.Max(p => p.NominationDeadline),
+            VotingDeadline = r.State.StagePhases.Max(p => p.VotingDeadline)
+        }).ToList();
     }
 
     public async Task<List<NonVoterDto>> GetNonVotersAsync(long classId, long electionId)
@@ -695,22 +788,17 @@ public class ClassElectionService : IClassElectionService
     public async Task<TurnoutSummaryDto> GetTurnoutAsync(long electionId)
     {
         var summary = new TurnoutSummaryDto();
-        foreach (var cls in await _students.ElectionClassesAsync())
+        foreach (var r in await LoadClassTurnoutRowsAsync(electionId))
         {
-            var st = await LoadStateAsync(electionId, cls.Id);
-            var eligible = await _students.EligibleStudentsOfClassAsync(cls.Id);
-            var voters = await VotersAsync(await VotePhaseIdsAsync(st));
-            var voted = eligible.Count(s => voters.Contains(s.Id));
-
             summary.ByClass.Add(new ClassTurnoutDto
             {
-                ClassId = cls.Id,
-                ClassName = cls.ClassName ?? $"Class {cls.Id}",
-                VotedCount = voted,
-                NotVotedCount = eligible.Count - voted
+                ClassId = r.Cls.Id,
+                ClassName = r.Cls.ClassName ?? $"Class {r.Cls.Id}",
+                VotedCount = r.VotedCount,
+                NotVotedCount = r.TotalStudents - r.VotedCount
             });
-            summary.TotalStudents += eligible.Count;
-            summary.TotalVoted += voted;
+            summary.TotalStudents += r.TotalStudents;
+            summary.TotalVoted += r.VotedCount;
         }
         summary.TotalNotVoted = summary.TotalStudents - summary.TotalVoted;
         return summary;
