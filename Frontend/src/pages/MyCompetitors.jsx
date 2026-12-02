@@ -45,24 +45,43 @@ import useAutoRefresh from '../hooks/useAutoRefresh';
 
 
 import { useEffect, useState } from 'react';
-import client from '../api/client';
+import client, { getErrorMessage } from '../api/client';
 
 import { TrophyIcon } from '../components/icons';
 
 export default function MyCompetitors() {
   const [data, setData] = useState(null);
   const [notFound, setNotFound] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     client.get('/Election/my-competitors')
-      .then((res) => setData(res.data))
-      .catch(() => setNotFound(true));
+      .then((res) => { setData(res.data); setNotFound(false); setError(''); })
+      .catch((err) => {
+        if (err?.response?.status === 404) setNotFound(true);
+        else setError(getErrorMessage(err));
+      });
   }, []);
 
-  // Live vote counts / winner for my committee.
-  useAutoRefresh(() => client.get('/Election/my-competitors')
-    .then((res) => { setData(res.data); setNotFound(false); })
-    .catch(() => {}), 5000);
+  // Poll only while nominated and waiting for the committee result to be announced.
+  useAutoRefresh(
+    () => client.get('/Election/my-competitors')
+      .then((res) => { setData(res.data); setNotFound(false); setError(''); })
+      .catch((err) => {
+        if (err?.response?.status === 404) setNotFound(true);
+      }),
+    5000,
+    Boolean(data) && !data.isDecided && !notFound && !error
+  );
+
+  if (error) {
+    return (
+      <div className="page">
+        <h1>My Committee</h1>
+        <div className="card"><p className="error">{error}</p></div>
+      </div>
+    );
+  }
 
   if (notFound) {
     return (
