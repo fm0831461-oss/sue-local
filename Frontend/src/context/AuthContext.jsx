@@ -1,5 +1,5 @@
 import { createContext, useContext, useState } from 'react';
-import client from '../api/client';
+import client, { clearAuthStorage } from '../api/client';
 
 const AuthContext = createContext(null);
 
@@ -62,7 +62,7 @@ export function AuthProvider({ children }) {
     return role;
   };
   const logout = () => {
-    localStorage.clear();
+    clearAuthStorage();
     setAuth(null);
   };
 

@@ -50,6 +50,12 @@ client.interceptors.request.use((config) => {
   return config;
 });
 
+const AUTH_STORAGE_KEYS = ['token', 'role', 'classId', 'fullName', 'adminClassId', 'adminClassName'];
+
+export function clearAuthStorage() {
+  AUTH_STORAGE_KEYS.forEach((key) => localStorage.removeItem(key));
+}
+
 client.interceptors.response.use(
   (response) => response,
   (error) => {
@@ -59,7 +65,7 @@ client.interceptors.response.use(
       const isLoginCall = String(error.config?.url || '').includes('/Auth/login');
       if (!isLoginCall) {
         const inactive = error.response.headers?.['x-account-inactive'];
-        localStorage.clear();
+        clearAuthStorage();
         window.location.href = inactive ? '/login?inactive=1' : '/login';
       }
     }
