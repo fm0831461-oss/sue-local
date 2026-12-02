@@ -60,6 +60,13 @@ export default function AdminLayout() {
     return () => mql.removeEventListener('change', onChange);
   }, []);
 
+  // The drawer only exists below the breakpoint: crossing to desktop closes it, so it is closed if the window
+  // shrinks again, and nothing below (Tab trap, scroll lock, backdrop) stays active on the desktop sidebar.
+  useEffect(() => {
+    if (!isMobile) setOpen(false);
+  }, [isMobile]);
+  const drawerOpen = isMobile && open;
+
   // A closed mobile drawer is only moved off-screen, so take it out of the tab order and the accessibility tree.
   const drawerHidden = isMobile && !open;
   useEffect(() => {
@@ -81,7 +88,7 @@ export default function AdminLayout() {
 
   // Escape-to-close, body scroll lock, and focus movement into/out of mobile drawer.
   useEffect(() => {
-    if (open) {
+    if (drawerOpen) {
       wasOpenRef.current = true;
       const prevOverflow = document.body.style.overflow;
       document.body.style.overflow = 'hidden';
@@ -127,7 +134,7 @@ export default function AdminLayout() {
       burgerRef.current?.focus();
     }
     return undefined;
-  }, [open]);
+  }, [drawerOpen]);
 
   const isSuper = auth?.role === 'SuperAdmin';
   const nav = isSuper
@@ -167,12 +174,12 @@ export default function AdminLayout() {
         </span>
       </div>
 
-      {open && <div className="admin-backdrop" onClick={() => setOpen(false)} aria-hidden="true" />}
+      {drawerOpen && <div className="admin-backdrop" onClick={() => setOpen(false)} aria-hidden="true" />}
 
       <aside
         id="admin-sidebar"
         ref={sidebarRef}
-        className={`admin-sidebar ${open ? 'open' : ''} ${collapsed ? 'collapsed' : ''}`}
+        className={`admin-sidebar ${drawerOpen ? 'open' : ''} ${collapsed ? 'collapsed' : ''}`}
       >
         <div className="admin-brand">
           <div className="admin-brand-main">

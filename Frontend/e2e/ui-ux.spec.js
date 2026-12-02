@@ -115,6 +115,42 @@ test.describe('UI/UX, accessibility, mobile navigation, toasts, and reduced moti
     expect(await focusInDrawer()).toBe(true);
   });
 
+  test('an open mobile drawer closes when the window grows past the breakpoint: no Tab trap or scroll lock on desktop', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 844 });
+    await uiLogin(page, 'superadmin@sue-test.local', 'SuperTest!123');
+    await expect(page).toHaveURL(/\/admin$/);
+
+    const sidebar = page.locator('#admin-sidebar');
+    const burger = page.locator('.admin-mobilebar .burger');
+    await burger.click();
+    await expect(sidebar).toHaveClass(/\bopen\b/);
+    await expect.poll(() => page.evaluate(() => document.body.style.overflow)).toBe('hidden');
+
+    // Grow to desktop while the drawer is open.
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await expect(burger).toHaveAttribute('aria-expanded', 'false');
+    await expect(sidebar).not.toHaveClass(/\bopen\b/);
+    await expect(page.locator('.admin-backdrop')).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => document.body.style.overflow)).not.toBe('hidden');
+    await expect(sidebar).not.toHaveAttribute('inert', /.*/);
+
+    // Tab leaves the sidebar and reaches the main content.
+    await page.locator('aside a[href="/admin/committees"]').focus();
+    const focusInMain = () => page.evaluate(() => Boolean(document.querySelector('main.admin-main')?.contains(document.activeElement)));
+    let reachedMain = false;
+    for (let i = 0; i < 40 && !reachedMain; i++) {
+      await page.keyboard.press('Tab');
+      reachedMain = await focusInMain();
+    }
+    expect(reachedMain).toBe(true);
+
+    // Shrinking again shows a closed drawer.
+    await page.setViewportSize({ width: 375, height: 844 });
+    await expect(sidebar).toHaveAttribute('inert', '');
+    await expect(sidebar).not.toHaveClass(/\bopen\b/);
+    await expect(burger).toHaveAttribute('aria-expanded', 'false');
+  });
+
   test('student compact mobile menu toggles cleanly and closes on Escape at 375px', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 844 });
     await uiLogin(page, 's1.boy1@sue-test.local', 'StudentTest!123');
