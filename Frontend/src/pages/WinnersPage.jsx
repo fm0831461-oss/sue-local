@@ -12,7 +12,7 @@ export default function WinnersPage() {
   // Waiting for the announcement: check again every 5 seconds until the winners appear.
   useAutoRefresh(loadResults, 5000, !loading && !announced && !error);
 
-  if (loading) return <LoadingState />;
+  if (loading) return <LoadingState message="Loading results..." variant="cards" />;
   if (error) return <ErrorState title="Results" message={error} onRefresh={loadResults} />;
 
   if (!announced) {

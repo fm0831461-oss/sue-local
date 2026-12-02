@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { getErrorMessage } from '../api/client';
 import { getMyCompetitors } from '../api/election';
 import useAutoRefresh from '../hooks/useAutoRefresh';
+import { LoadingState } from '../components/PageState';
 import { TrophyIcon } from '../components/icons';
 
 export default function MyCompetitors() {
@@ -47,7 +48,7 @@ export default function MyCompetitors() {
     );
   }
 
-  if (!data) return <p>Loading...</p>;
+  if (!data) return <LoadingState message="Loading committee..." variant="list" />;
 
   return (
     <div className="page">

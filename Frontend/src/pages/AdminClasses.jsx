@@ -22,7 +22,7 @@ export default function AdminClasses() {
       });
   }, [classes, analytics, search, phase]);
 
-  if (loading) return <LoadingState message="Loading classes..." pageClass="admin-page" />;
+  if (loading) return <LoadingState message="Loading classes..." pageClass="admin-page" variant="cards" />;
   if (error && classes.length === 0) return <ErrorState message={error} onRefresh={reload} pageClass="admin-page" />;
 
   const totalCommittees = analytics?.totalCommittees ?? 0;

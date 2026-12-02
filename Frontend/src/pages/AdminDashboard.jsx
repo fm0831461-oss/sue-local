@@ -7,6 +7,7 @@ import { useToast } from '../context/ToastContext';
 import { DonutChart, HBars, StackedBar } from '../components/charts';
 import { PHASES, minutesLeft, pct, phaseColor, phaseLabel, useAdminData } from '../components/adminShared';
 import PageHeader from '../components/PageHeader';
+import { LoadingState } from '../components/PageState';
 import StatCard from '../components/StatCard';
 import WelcomeCard from '../components/WelcomeCard';
 import { ConfirmDialog } from '../components/Modal';
@@ -174,7 +175,15 @@ export default function AdminDashboard() {
       </div>
     );
   }
-  if (loading) return <div className="admin-page"><WelcomeCard />{lifecyclePanel}<p className="muted">Loading dashboard...</p></div>;
+  if (loading) {
+    return (
+      <div className="admin-page">
+        <WelcomeCard />
+        {lifecyclePanel}
+        <LoadingState message="Loading dashboard..." pageClass="" variant="dashboard" />
+      </div>
+    );
+  }
   if (error && !analytics) return <div className="admin-page"><WelcomeCard />{lifecyclePanel}<p className="error">{error}</p></div>;
 
   const phaseSegments = PHASES.map((p) => ({

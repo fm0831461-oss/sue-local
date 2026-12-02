@@ -53,7 +53,7 @@ export default function SuperAdminDashboard() {
   const currentPage = Math.min(page, totalPages);
   const pageRows = rows.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
-  if (loading) return <LoadingState />;
+  if (loading) return <LoadingState message="Loading users..." variant="table" />;
   if (error && !overview) return <ErrorState message={error} onRefresh={load} />;
 
   return (

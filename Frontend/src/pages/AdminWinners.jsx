@@ -31,7 +31,7 @@ export default function AdminWinners() {
   }, [data]);
 
   if (error) return <ErrorState message={error} onRefresh={load} pageClass="admin-page" />;
-  if (!data) return <LoadingState message="Loading winners..." pageClass="admin-page" />;
+  if (!data) return <LoadingState message="Loading winners..." pageClass="admin-page" variant="cards" />;
 
   return (
     <div className="admin-page">

@@ -21,7 +21,7 @@ export default function AdminCommittees() {
     return map;
   }, [analytics]);
 
-  if (loading) return <LoadingState message="Loading committees..." pageClass="admin-page" />;
+  if (loading) return <LoadingState message="Loading committees..." pageClass="admin-page" variant="dashboard" />;
   if (error && !analytics) return <ErrorState message={error} onRefresh={reload} pageClass="admin-page" />;
   if (!analytics) return null;
 

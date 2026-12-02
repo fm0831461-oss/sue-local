@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { getErrorMessage } from '../api/client';
 import { getCommittees, getMyNomination, getStage, nominate } from '../api/election';
 import StageStepper from '../components/StageStepper';
+import { LoadingState } from '../components/PageState';
 import { ConfirmDialog } from '../components/Modal';
 import { useToast } from '../context/ToastContext';
 import useAutoRefresh from '../hooks/useAutoRefresh';
@@ -53,7 +54,7 @@ export default function NominationPage() {
     }
   };
 
-  if (loading) return <p>Loading...</p>;
+  if (loading) return <LoadingState message="Loading committees..." variant="cards" />;
 
   const nominationOpen = stage?.phase === 'Nomination';
   const canNominate = nominationOpen && stage?.canNominate;
