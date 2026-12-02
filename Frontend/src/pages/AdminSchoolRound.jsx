@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { getErrorMessage } from '../api/client';
 import { getSchoolRoundAdminStatus, runSchoolRoundAdminAction } from '../api/schoolRound';
 import { useAuth } from '../context/AuthContext';
+import useAsyncData from '../hooks/useAsyncData';
 import RefreshButton from '../components/RefreshButton';
 import { minutesLeft } from '../components/adminShared';
 import { LockIcon, CheckIcon, SchoolIcon, TrophyIcon } from '../components/icons';
@@ -63,27 +64,10 @@ export default function AdminSchoolRound() {
   const { auth } = useAuth();
   const canManage = auth?.role === 'SuperAdmin';   // only the union Admin runs the school round
 
-  const [data, setData] = useState(null);
-  const [error, setError] = useState('');
+  const { data, error, reload: load } = useAsyncData(getSchoolRoundAdminStatus, { refreshMs: 5000 });
   const [message, setMessage] = useState('');
   const [minutes, setMinutes] = useState(30);
   const [revoteMinutes, setRevoteMinutes] = useState(15);
-
-  const load = useCallback(async () => {
-    try {
-      const status = await getSchoolRoundAdminStatus();
-      setData(status);
-      setError('');
-    } catch (err) {
-      setError(getErrorMessage(err));
-    }
-  }, []);
-
-  useEffect(() => {
-    load();
-    const timer = setInterval(load, 5000);
-    return () => clearInterval(timer);
-  }, [load]);
 
   const act = async (path, params) => {
     try {

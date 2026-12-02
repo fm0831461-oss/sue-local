@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
-import { getErrorMessage } from '../api/client';
 import { getClasses, getTurnout } from '../api/admin';
 import { getAnalytics } from '../api/analytics';
+import useAsyncData from '../hooks/useAsyncData';
 
 export const PHASES = [
   { key: 'Nomination', label: 'Nomination', color: '#e0a458' },
@@ -28,42 +27,21 @@ export function minutesLeft(deadline) {
   return Math.round((d.getTime() - Date.now()) / 60000);
 }
 
-// Loads everything the admin pages need and refreshes it every 5 seconds.
-export function useAdminData(intervalMs = 5000, enabled = true) {
-  const [data, setData] = useState({ classes: [], turnout: null, analytics: null });
-  const [loading, setLoading] = useState(enabled);
-  const [error, setError] = useState('');
-  const [updatedAt, setUpdatedAt] = useState(null);
+const EMPTY_ADMIN_DATA = { classes: [], turnout: null, analytics: null };
 
-  const load = useCallback(async () => {
-    if (!enabled) {
-      setLoading(false);
-      setError('');
-      setData({ classes: [], turnout: null, analytics: null });
-      return;
-    }
-    try {
-      const [classesData, turnoutData, analyticsData] = await Promise.all([
+// Loads everything the admin pages need and refreshes it every 5 seconds via useAutoRefresh.
+export function useAdminData(intervalMs = 5000, enabled = true) {
+  const { data, loading, error, updatedAt, reload } = useAsyncData(
+    async () => {
+      const [classes, turnout, analytics] = await Promise.all([
         getClasses(),
         getTurnout(),
         getAnalytics(),
       ]);
-      setData({ classes: classesData, turnout: turnoutData, analytics: analyticsData });
-      setUpdatedAt(new Date());
-      setError('');
-    } catch (err) {
-      setError(getErrorMessage(err));
-    } finally {
-      setLoading(false);
-    }
-  }, [enabled]);
+      return { classes, turnout, analytics };
+    },
+    { initialData: EMPTY_ADMIN_DATA, enabled, refreshMs: intervalMs },
+  );
 
-  useEffect(() => {
-    load();
-    if (!enabled) return undefined;
-    const id = setInterval(load, intervalMs);
-    return () => clearInterval(id);
-  }, [load, intervalMs, enabled]);
-
-  return { ...data, loading, error, updatedAt, reload: load };
+  return { ...data, loading, error, updatedAt, reload };
 }

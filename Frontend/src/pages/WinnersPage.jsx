@@ -1,33 +1,16 @@
-import { useCallback, useEffect, useState } from 'react';
-import { getErrorMessage } from '../api/client';
 import { getClassResults } from '../api/election';
+import useAsyncData from '../hooks/useAsyncData';
 import useAutoRefresh from '../hooks/useAutoRefresh';
 import RefreshButton from '../components/RefreshButton';
 import { SparklesIcon, UsersIcon, TrophyIcon } from '../components/icons';
 
 export default function WinnersPage() {
-  const [announced, setAnnounced] = useState(false);
-  const [winners, setWinners] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-
-  const loadResults = useCallback(async () => {
-    try {
-      const data = await getClassResults();
-      setAnnounced(Boolean(data.announced));
-      setWinners(data.winners || []);
-      setError('');
-    } catch (err) {
-      setError(getErrorMessage(err));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => { loadResults(); }, [loadResults]);
+  const { data, loading, error, reload: loadResults } = useAsyncData(getClassResults);
+  const announced = Boolean(data?.announced);
+  const winners = data?.winners || [];
 
   // Waiting for the announcement: check again every 5 seconds until the winners appear.
-  useAutoRefresh(loadResults, 5000, !announced && !error);
+  useAutoRefresh(loadResults, 5000, !loading && !announced && !error);
 
   if (loading) return <div className="page"><p className="muted">Loading...</p></div>;
 

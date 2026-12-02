@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { getErrorMessage } from '../api/client';
+import { useEffect, useMemo, useState } from 'react';
 import { getSuperAdminAdmins, getSuperAdminOverview, getSuperAdminStudents } from '../api/superAdmin';
+import useAsyncData from '../hooks/useAsyncData';
 import RefreshButton from '../components/RefreshButton';
 import { LockIcon } from '../components/icons';
 
 const PAGE_SIZE = 15;
+const EMPTY_USERS = { overview: null, admins: [], students: [] };
 
 function StatCard({ label, value, tone }) {
   return (
@@ -16,37 +17,24 @@ function StatCard({ label, value, tone }) {
 }
 
 export default function SuperAdminDashboard() {
-  const [overview, setOverview] = useState(null);
-  const [admins, setAdmins] = useState([]);
-  const [students, setStudents] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const { data, loading, error, reload: load } = useAsyncData(
+    async () => {
+      const [overview, admins, students] = await Promise.all([
+        getSuperAdminOverview(),
+        getSuperAdminAdmins(),
+        getSuperAdminStudents(),
+      ]);
+      return { overview, admins, students };
+    },
+    { initialData: EMPTY_USERS },
+  );
+  const { overview, admins, students } = data;
 
   const [tab, setTab] = useState('students'); // 'students' | 'admins'
   const [search, setSearch] = useState('');
   const [classFilter, setClassFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [page, setPage] = useState(1);
-
-  const load = useCallback(async () => {
-    try {
-      const [o, a, s] = await Promise.all([
-        getSuperAdminOverview(),
-        getSuperAdminAdmins(),
-        getSuperAdminStudents(),
-      ]);
-      setOverview(o);
-      setAdmins(a);
-      setStudents(s);
-      setError('');
-    } catch (err) {
-      setError(getErrorMessage(err));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => { load(); }, [load]);
 
   // Reset paging whenever the view changes
   useEffect(() => { setPage(1); }, [tab, search, classFilter, statusFilter]);

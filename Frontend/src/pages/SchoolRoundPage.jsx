@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { getErrorMessage } from '../api/client';
 import {
   getSchoolRoundMe,
@@ -7,6 +7,7 @@ import {
   voteSchool,
   voteSchoolCommittees,
 } from '../api/schoolRound';
+import useAsyncData from '../hooks/useAsyncData';
 import RefreshButton from '../components/RefreshButton';
 import { minutesLeft } from '../components/adminShared';
 import { SchoolIcon, TrophyIcon, CheckCircleIcon, EyeIcon } from '../components/icons';
@@ -14,28 +15,11 @@ import { SchoolIcon, TrophyIcon, CheckCircleIcon, EyeIcon } from '../components/
 // School-level round: Secretary -> Assistant Secretary -> the 5 school committees.
 // Every student can watch it; only the class winners (the "22") can nominate and vote.
 export default function SchoolRoundPage() {
-  const [data, setData] = useState(null);
-  const [error, setError] = useState('');
+  const { data, error, reload: load } = useAsyncData(getSchoolRoundMe, { refreshMs: 5000 });
   const [message, setMessage] = useState('');
   const [picked, setPicked] = useState(null);          // single-position vote
   const [picks, setPicks] = useState({});              // committees vote: committeeId -> candidateId
   const [busy, setBusy] = useState(false);
-
-  const load = useCallback(async () => {
-    try {
-      const me = await getSchoolRoundMe();
-      setData(me);
-      setError('');
-    } catch (err) {
-      setError(getErrorMessage(err));
-    }
-  }, []);
-
-  useEffect(() => {
-    load();
-    const timer = setInterval(load, 5000);
-    return () => clearInterval(timer);
-  }, [load]);
 
   const run = async (fn) => {
     setBusy(true);

@@ -1,26 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { getErrorMessage } from '../api/client';
 import { getAnalyticsWinners } from '../api/analytics';
+import useAsyncData from '../hooks/useAsyncData';
 import RefreshButton from '../components/RefreshButton';
 import { SchoolIcon, UsersIcon, TrophyIcon } from '../components/icons';
 
 export default function AdminWinners() {
-  const [data, setData] = useState(null);
-  const [error, setError] = useState('');
+  const { data, error, reload: load } = useAsyncData(getAnalyticsWinners);
   const [view, setView] = useState('class'); // 'class' | 'committee'
-
-  const load = async () => {
-    try {
-      const winnersData = await getAnalyticsWinners();
-      setData(winnersData);
-      setError('');
-    } catch (err) {
-      setError(getErrorMessage(err));
-    }
-  };
-
-  useEffect(() => { load(); }, []);
 
   const byCommittee = useMemo(() => {
     if (!data) return [];
