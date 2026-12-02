@@ -515,6 +515,7 @@ button[aria-busy="true"] { cursor: progress; }
   width: 100%;
   animation: modalPopIn var(--duration-base) var(--ease-decelerate);
 }
+.modal:focus:not(:focus-visible) { outline: none; }
 .modal h3 { margin: 0 0 10px; font-size: var(--text-lg); }
 .modal p { margin: 0 0 14px; color: var(--text-secondary); line-height: 1.5; font-size: var(--text-sm); }
 .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: var(--space-4); }
@@ -1221,17 +1222,25 @@ button[aria-busy="true"] { cursor: progress; }
   }
   .admin-sidebar.open { transform: translateX(0); }
   .sidebar-collapse-btn { display: none; }
-  .drawer-close-btn { display: inline-flex; }
+  .drawer-close-btn { display: inline-flex; min-width: 44px; min-height: 44px; }
+  .admin-logout { min-width: 44px; min-height: 44px; }
+  .admin-nav-link { min-height: 44px; }
   .admin-backdrop { display: block; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.45); backdrop-filter: blur(4px); z-index: var(--z-backdrop); animation: overlayFadeIn var(--duration-fast) var(--ease-standard); }
   .admin-page { padding: var(--space-5) 14px 40px; }
 }
 
 @media (max-width: 768px) {
+  button { min-height: 44px; }
+  .toast-close, .sa-pager button, .view-toggle button { min-width: 44px; min-height: 44px; }
+  .radio-row { min-height: 44px; padding: var(--space-1) 0; cursor: pointer; }
+  .radio-row input[type="radio"] { width: 20px; height: 20px; flex-shrink: 0; }
+  .collapsible-header { min-height: 48px; }
+  .sa-input, .admin-input, .form input, .button-row input[type="number"] { min-height: 44px; }
   .hbar-row { grid-template-columns: 80px 1fr; }
   .hbar-right { grid-column: 1 / -1; text-align: left; }
   .topbar { flex-direction: column; align-items: stretch; gap: 0; padding: var(--space-2) 14px; }
   .topbar-row { width: 100%; }
-  .topbar-menu-btn { display: inline-flex; }
+  .topbar-menu-btn { display: inline-flex; min-width: 44px; min-height: 44px; }
   .topbar-menu {
     display: none;
     flex-direction: column;
@@ -1243,7 +1252,7 @@ button[aria-busy="true"] { cursor: progress; }
   }
   .topbar-menu.open { display: flex; animation: pageFadeIn var(--duration-fast) var(--ease-decelerate); }
   .topbar-links { flex-direction: column; gap: var(--space-1); }
-  .topbar-links a { padding: 11px 14px; }
+  .topbar-links a { display: flex; align-items: center; min-height: 44px; padding: 10px 14px; }
   .topbar-user { justify-content: space-between; padding-top: var(--space-2); border-top: 1px solid var(--border-light); }
   .login-card { padding: 2.25rem 1.5rem; border-radius: 24px; }
   .welcome-card { padding: 18px; }

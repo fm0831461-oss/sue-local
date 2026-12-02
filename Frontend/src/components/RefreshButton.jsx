@@ -16,8 +16,8 @@ export default function RefreshButton({ onRefresh, label = 'Refresh' }) {
   };
 
   return (
-    <button className="refresh-btn" onClick={click} disabled={busy}>
-      <span className={busy ? 'spin' : ''}><RefreshIcon width={16} height={16} /></span> {busy ? 'Refreshing...' : label}
+    <button type="button" className="refresh-btn" onClick={click} disabled={busy} aria-busy={busy}>
+      <span className={busy ? 'spin' : ''} aria-hidden="true"><RefreshIcon width={16} height={16} /></span> {busy ? 'Refreshing...' : label}
     </button>
   );
 }

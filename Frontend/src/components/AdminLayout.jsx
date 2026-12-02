@@ -152,7 +152,7 @@ export default function AdminLayout() {
           </button>
         </div>
 
-        <nav className="admin-nav">
+        <nav className="admin-nav" aria-label="Admin navigation">
           <div className="nav-section-label">Menu</div>
           {nav.map(({ Icon, ...item }) => (
             <NavLink
@@ -160,10 +160,11 @@ export default function AdminLayout() {
               to={item.to}
               end={item.end}
               title={item.label}
+              aria-label={collapsed ? item.label : undefined}
               onClick={() => setOpen(false)}
               className={isActive(item) ? 'admin-nav-link active' : 'admin-nav-link'}
             >
-              <span className="admin-nav-icon"><Icon /></span>
+              <span className="admin-nav-icon" aria-hidden="true"><Icon /></span>
               <span className="admin-nav-text">{item.label}</span>
             </NavLink>
           ))}
@@ -186,7 +187,9 @@ export default function AdminLayout() {
             <div className="admin-user-name">{auth?.fullName}</div>
             <div className="admin-user-role">{isSuper ? 'Admin' : 'Teacher'}</div>
           </div>
-          <button className="admin-logout" onClick={logout} title="Log out"><LogoutIcon /></button>
+          <button type="button" className="admin-logout" onClick={logout} title="Log out" aria-label="Log out">
+            <LogoutIcon aria-hidden="true" />
+          </button>
         </div>
       </aside>
 
