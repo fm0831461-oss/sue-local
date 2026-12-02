@@ -78,12 +78,20 @@ export default function MyCompetitors() {
   return (
     <div className="page">
       <h1>{data.committeeName}</h1>
-      {data.isDecided && <p className="info">The result for this committee is final.</p>}
+      {data.isDecided ? (
+        <p className="info">The result for this committee is final.</p>
+      ) : (
+        <p className="info">Results are hidden until your class admin announces the winners.</p>
+      )}
       <div className="card">
         <ul>
           {data.competitors.map((c) => (
             <li key={c.studentName} style={{ padding: '6px 0' }}>
-              {c.studentName} {c.isWinner && <TrophyIcon className="ico win" />}
+              {c.studentName}
+              {data.isDecided && c.voteCount !== null && c.voteCount !== undefined && (
+                <span className="muted"> ({c.voteCount} votes)</span>
+              )}
+              {data.isDecided && c.isWinner && <> <TrophyIcon className="ico win" /></>}
             </li>
           ))}
         </ul>

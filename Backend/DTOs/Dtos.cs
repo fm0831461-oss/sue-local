@@ -67,7 +67,7 @@ public class ClassWinnerDto
 public class CompetitorDto
 {
     public string StudentName { get; set; } = string.Empty;
-    public int VoteCount { get; set; }
+    public int? VoteCount { get; set; }
     public bool IsWinner { get; set; }
 }
 

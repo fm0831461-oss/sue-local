@@ -464,18 +464,21 @@ public class ClassElectionService : IClassElectionService
         var mine = cands.FirstOrDefault(c => c.AccountId == studentId);
         if (mine == null) return null;
 
-        var tally = await AuthoritativeTallyAsync(st, mine.CommitteeId);
+        // Hide vote counts and winner flags until this committee's latest phase is officially announced.
+        var isAnnounced = st.Current.TryGetValue(mine.CommitteeId, out var latestPhase)
+            && latestPhase.StatusId == st.Lk.AnnouncedId;
+        var tally = isAnnounced ? await AuthoritativeTallyAsync(st, mine.CommitteeId) : null;
         var competitors = cands.Where(c => c.CommitteeId == mine.CommitteeId).ToList();
 
         return new MyCompetitorsResponseDto
         {
             CommitteeName = st.Lk.CommitteeName(mine.CommitteeId),
-            IsDecided = competitors.Any(c => c.IsWinner),
+            IsDecided = isAnnounced && competitors.Any(c => c.IsWinner),
             Competitors = competitors.Select(c => new CompetitorDto
             {
                 StudentName = c.Name,
-                VoteCount = tally.GetValueOrDefault(c.Id),
-                IsWinner = c.IsWinner
+                VoteCount = isAnnounced ? tally!.GetValueOrDefault(c.Id) : null,
+                IsWinner = isAnnounced && c.IsWinner
             }).ToList()
         };
     }
