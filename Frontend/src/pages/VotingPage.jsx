@@ -21,6 +21,10 @@ export default function VotingPage() {
   // The choice the server has confirmed for each committee. Done / confirm stay disabled until every
   // displayed choice is acknowledged, so the recorded vote always matches what the student sees.
   const [ackedChoices, setAckedChoices] = useState({});
+  // Committees with a draft save in flight. Confirm / submit wait until this is 0: an older save still on its
+  // way could otherwise overwrite the displayed choice on the server after it was acknowledged.
+  const [draftsInFlight, setDraftsInFlight] = useState(0);
+  const draftsInFlightRef = useRef(0);
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
@@ -257,6 +261,8 @@ export default function VotingPage() {
     const queue = draftQueueRef.current[committeeId];
     if (!queue || queue.inFlight) return;
     queue.inFlight = true;
+    draftsInFlightRef.current += 1;
+    setDraftsInFlight(draftsInFlightRef.current);
     try {
       while (draftGenRef.current === gen && queue.wanted !== ackedRef.current[committeeId]) {
         const sending = queue.wanted;
@@ -284,6 +290,8 @@ export default function VotingPage() {
       }
     } finally {
       queue.inFlight = false;
+      draftsInFlightRef.current = Math.max(0, draftsInFlightRef.current - 1);
+      setDraftsInFlight(draftsInFlightRef.current);
     }
   };
 
@@ -298,21 +306,30 @@ export default function VotingPage() {
   };
 
   const allPicked = ballot.length > 0 && ballot.every((c) => choices[c.committeeId]);
-  const allSaved = ballot.every((c) => choices[c.committeeId] === ackedChoices[c.committeeId]);
+  // Every displayed choice is the one the server acknowledged last, and no save is still on its way.
+  const allSaved = draftsInFlight === 0
+    && ballot.every((c) => choices[c.committeeId] === ackedChoices[c.committeeId]);
 
   const confirmSubmit = async () => {
-    const savedNow = ballotRef.current.every((c) => choicesRef.current[c.committeeId] === ackedRef.current[c.committeeId]);
+    const savedNow = draftsInFlightRef.current === 0
+      && ballotRef.current.every((c) => choicesRef.current[c.committeeId] === ackedRef.current[c.committeeId]);
     if (submitting || !savedNow) return;
     setSubmitting(true);
     try {
-      const res = await submitVote(roundType, roundNumber);
+      const picks = ballotRef.current.map((c) => ({ committeeId: c.committeeId, candidateId: choicesRef.current[c.committeeId] }));
+      const res = await submitVote(roundType, roundNumber, picks);
       toast.success(res.message);
       setSubmitted(true);
       setShowConfirm(false);
     } catch (err) {
       toast.error(getErrorMessage(err) || 'Something went wrong.');
       setShowConfirm(false);
-      await loadStatus(true);
+      if (err?.response?.status === 409) {
+        // The server holds a different selection: show what it really has so the student can review it.
+        await load(roundType, roundNumber);
+      } else {
+        await loadStatus(true);
+      }
     } finally {
       setSubmitting(false);
     }

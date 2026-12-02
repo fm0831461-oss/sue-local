@@ -20,7 +20,10 @@ export async function saveDraft(committeeId, candidateId, roundType, roundNumber
   return res.data;
 }
 
-export async function submitVote(roundType, roundNumber) {
-  const res = await client.post('/Voting/submit', null, { params: { roundType, roundNumber } });
+// `picks` ([{ committeeId, candidateId }]) is what the student confirmed; the server refuses (409) when its saved
+// drafts differ.
+export async function submitVote(roundType, roundNumber, picks) {
+  const body = picks ? { picks } : null;
+  const res = await client.post('/Voting/submit', body, { params: { roundType, roundNumber } });
   return res.data;
 }

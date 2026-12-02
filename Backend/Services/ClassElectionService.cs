@@ -21,7 +21,8 @@ public interface IClassElectionService
     Task<VotingStatusDto?> GetVotingStatusAsync(long studentId, long classId, long electionId);
     Task<List<BallotCommitteeDto>> GetBallotAsync(long studentId, long classId, long electionId);
     Task<(bool success, string message)> SaveDraftAsync(long studentId, long classId, long electionId, long committeeId, long candidateId);
-    Task<SubmitVoteResponseDto> SubmitAsync(long studentId, long classId, long electionId);
+    Task<SubmitVoteResponseDto> SubmitAsync(long studentId, long classId, long electionId,
+        IReadOnlyList<(long committeeId, long candidateId)>? expectedPicks = null);
     Task<bool> HasSubmittedAsync(long studentId, long classId, long electionId);
 
     // admin side
@@ -634,7 +635,10 @@ public class ClassElectionService : IClassElectionService
         return (true, "Saved.");
     }
 
-    public async Task<SubmitVoteResponseDto> SubmitAsync(long studentId, long classId, long electionId)
+    public const string SelectionChangedMessage = "Your selection changed, please review and confirm again.";
+
+    public async Task<SubmitVoteResponseDto> SubmitAsync(long studentId, long classId, long electionId,
+        IReadOnlyList<(long committeeId, long candidateId)>? expectedPicks = null)
     {
         if (await _students.IsBlockedAsync(studentId))
             return new SubmitVoteResponseDto { Success = false, Message = "You are marked absent today, so you can't vote." };
@@ -677,6 +681,25 @@ public class ClassElectionService : IClassElectionService
                 if (_cache.TryGetValue(DraftKey(studentId, b.Phase.Id), out long cid) &&
                     b.Dto.Candidates.Any(c => c.CandidateId == cid))
                     picks.Add((b.Phase, cid));
+            }
+
+            // The client says what the student confirmed: the saved drafts must be exactly that (a late draft
+            // save from another tab or a lost response could have changed them).
+            if (expectedPicks != null)
+            {
+                var expected = expectedPicks
+                    .GroupBy(p => p.committeeId)
+                    .ToDictionary(g => g.Key, g => g.Select(p => p.candidateId).Distinct().ToList());
+                var saved = picks.ToDictionary(p => p.phase.CommitteeId!.Value, p => p.candidateId);
+                var matches = expected.Count == ballot.Count && expectedPicks.Count == ballot.Count &&
+                              ballot.All(b =>
+                              {
+                                  var committeeId = b.Dto.CommitteeId;
+                                  return expected.TryGetValue(committeeId, out var wanted) && wanted.Count == 1 &&
+                                         saved.TryGetValue(committeeId, out var draft) && draft == wanted[0];
+                              });
+                if (!matches)
+                    return new SubmitVoteResponseDto { Success = false, SelectionChanged = true, Message = SelectionChangedMessage };
             }
 
             if (picks.Count != ballot.Count)

@@ -104,6 +104,17 @@ public class SubmitVoteResponseDto
 {
     public bool Success { get; set; }
     public string Message { get; set; } = string.Empty;
+
+    // Not serialized: tells the controller to answer 409 (the saved drafts differ from what the student confirmed).
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool SelectionChanged { get; set; }
+}
+
+// Optional body of POST /Voting/submit. When present, the vote is only recorded if the saved drafts are exactly
+// these picks (what the confirmation dialog showed). Clients that send no body keep the old behavior.
+public class SubmitVoteRequestDto
+{
+    public List<SaveDraftRequestDto>? Picks { get; set; }
 }
 
 // ---- admin

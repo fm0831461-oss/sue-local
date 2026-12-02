@@ -54,13 +54,17 @@ public class VotingController : ControllerBase
     }
 
     [HttpPost("submit")]
-    public async Task<IActionResult> Submit([FromQuery] string roundType = "Normal", [FromQuery] int roundNumber = 1)
+    public async Task<IActionResult> Submit(
+        [FromBody] SubmitVoteRequestDto? request = null,
+        [FromQuery] string roundType = "Normal", [FromQuery] int roundNumber = 1)
     {
         var classId = User.GetClassId();
         if (classId == null) return BadRequest(new { message = "You are not assigned to a class." });
         var electionId = await _activeElection.GetActiveElectionIdAsync();
 
-        var result = await _service.SubmitAsync(User.GetUserId(), classId.Value, electionId);
+        var expected = request?.Picks?.Select(p => (p.CommitteeId, p.CandidateId)).ToList();
+        var result = await _service.SubmitAsync(User.GetUserId(), classId.Value, electionId, expected);
+        if (result.SelectionChanged) return Conflict(result);
         if (!result.Success) return BadRequest(result);
         return Ok(result);
     }
