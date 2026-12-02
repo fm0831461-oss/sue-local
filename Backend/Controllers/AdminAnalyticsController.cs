@@ -165,17 +165,28 @@ public class AdminAnalyticsController : ControllerBase
 
         var winnerRows = await (
             from c in _context.Candidates.AsNoTracking()
+            join p in _context.Phases.AsNoTracking() on c.PhaseId equals p.Id
             join a in _context.Accounts.AsNoTracking() on c.AccountId equals a.Id
-            where c.IsWinner && c.Status == "Active" && c.PhaseId != null
-            select new { c.PhaseId, Name = a.FullNameEN ?? a.FullNameAR ?? "" }
+            join se in _context.StudentExtensions.AsNoTracking() on a.Id equals se.AccountId into studentExts
+            from se in studentExts.DefaultIfEmpty()
+            where p.ElectionId == electionId && c.IsWinner && c.Status == "Active"
+            select new
+            {
+                PhaseId = p.Id,
+                Name = a.FullNameEN ?? a.FullNameAR ?? "",
+                StudentClassId = se != null ? se.ClassId : null
+            }
         ).ToListAsync();
 
         var dto = new AdminWinnersDto();
         var election = await _context.Elections.AsNoTracking().FirstAsync(e => e.Id == electionId);
+        var committeeOrder = lk.AllCommittees
+            .Select((cm, idx) => new { cm.Id, idx })
+            .ToDictionary(x => x.Id, x => x.idx);
 
         foreach (var w in winnerRows)
         {
-            if (!phaseById.TryGetValue(w.PhaseId!.Value, out var phase) || phase.CommitteeId == null) continue;
+            if (!phaseById.TryGetValue(w.PhaseId, out var phase) || phase.CommitteeId == null) continue;
 
             if (phase.ClassId != null)
             {
@@ -196,16 +207,23 @@ public class AdminAnalyticsController : ControllerBase
             }
             else if (election.SchoolAnnounced == true)
             {
+                var studentClassId = w.StudentClassId ?? 0;
                 dto.SchoolWinners.Add(new WinnerRowDto
                 {
                     CommitteeId = phase.CommitteeId.Value,
                     CommitteeName = lk.CommitteeName(phase.CommitteeId),
+                    ClassId = studentClassId,
+                    ClassName = studentClassId > 0 ? classNames.GetValueOrDefault(studentClassId, "") : "",
                     StudentName = w.Name
                 });
             }
         }
 
         dto.ClassWinners = dto.ClassWinners.OrderBy(x => x.CommitteeId).ThenBy(x => x.ClassName).ToList();
+        dto.SchoolWinners = dto.SchoolWinners
+            .OrderBy(x => committeeOrder.GetValueOrDefault(x.CommitteeId, int.MaxValue))
+            .ThenBy(x => x.CommitteeId)
+            .ToList();
         return Ok(dto);
     }
 }
