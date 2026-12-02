@@ -129,10 +129,16 @@ test.describe('School round, winners, and election lifecycle', () => {
     await page.click('button:has-text("Open committees nomination")');
     await expect(page.locator('button:has-text("Fill empty committees automatically")')).toBeVisible();
 
-    // Fill empty committees automatically, then open committees voting
-    await page.click('button:has-text("Fill empty committees automatically")');
-    await expect(page.locator('.info')).toBeVisible();
-    await page.click('button:has-text("Open committees voting")');
+    // Fill empty committees automatically, wait for completion, then open committees voting
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/SchoolElection/admin/assign-remaining') && r.status() === 200),
+      page.click('button:has-text("Fill empty committees automatically")'),
+    ]);
+    await expect(page.locator('.info')).toContainText('got a candidate');
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/SchoolElection/admin/open-committees-voting') && r.status() === 200),
+      page.click('button:has-text("Open committees voting")'),
+    ]);
 
     // If any committee has 2 candidates, stage is CommitteesVoting -> cast 1 vote via API then close voting
     const s1Boy1Token = await apiLogin('s1.boy1@sue-test.local', STUDENT_PASS);
