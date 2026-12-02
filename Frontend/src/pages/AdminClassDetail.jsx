@@ -27,6 +27,7 @@ export default function AdminClassDetail() {
   const [minutes, setMinutes] = useState(60);
   const [revoteMinutes, setRevoteMinutes] = useState(15);
   const [showWinnersBadge, setShowWinnersBadge] = useState(false);
+  const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
     if (isWrongClass) return;
@@ -69,8 +70,24 @@ export default function AdminClassDetail() {
   }
 
   const hasUnresolvedTie = results.some((c) => c.isTie);
+  const phase = info?.phase;
+  const canOpenVoting = phase === 'Nomination';
+  const canCloseVoting = phase === 'Voting';
+  const canExtendTimer = phase === 'Nomination' || phase === 'Voting';
+  const canAnnounce = phase === 'Closed';
+  const canStartRevote = phase === 'Closed';
 
-  const advanceToVoting = async () => {
+  const runAction = async (fn) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await fn();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const advanceToVoting = () => runAction(async () => {
     try {
       const res = await client.post(`/Admin/classes/${classId}/advance-to-voting`, null, { params: { minutes } });
       setMessage(res.data.message);
@@ -78,10 +95,10 @@ export default function AdminClassDetail() {
     } catch (err) {
       setMessage(getErrorMessage(err));
     }
-  };
+  });
 
   // Pauses the timer only - no results are calculated here.
-  const closeVoting = async () => {
+  const closeVoting = () => runAction(async () => {
     try {
       const nonVotersRes = await client.get(`/Admin/classes/${classId}/non-voters`);
       if (nonVotersRes.data.length > 0) {
@@ -96,9 +113,9 @@ export default function AdminClassDetail() {
     } catch (err) {
       setMessage(getErrorMessage(err));
     }
-  };
+  });
 
-  const extendTimer = async () => {
+  const extendTimer = () => runAction(async () => {
     try {
       await client.post(`/Admin/classes/${classId}/extend-timer`, { additionalMinutes: 10 });
       setMessage('Timer extended by 10 minutes.');
@@ -106,10 +123,10 @@ export default function AdminClassDetail() {
     } catch (err) {
       setMessage(getErrorMessage(err));
     }
-  };
+  });
 
   // Only shown once a tie has actually been found (i.e. after an Announce attempt).
-  const startRevote = async () => {
+  const startRevote = () => runAction(async () => {
     try {
       const res = await client.post(`/Admin/classes/${classId}/start-revote`, null, { params: { minutes: revoteMinutes } });
       setMessage(res.data.message);
@@ -117,8 +134,9 @@ export default function AdminClassDetail() {
     } catch (err) {
       setMessage(getErrorMessage(err));
     }
-  };
-  const announce = async () => {
+  });
+
+  const announce = () => runAction(async () => {
     try {
       const res = await client.post(`/Admin/classes/${classId}/announce`);
       setMessage(res.data.message);
@@ -126,9 +144,9 @@ export default function AdminClassDetail() {
       setShowWinnersBadge(true);
     } catch (err) {
       setMessage(getErrorMessage(err));
-      await load(); 
+      await load();
     }
-  };
+  });
 
   const winnersList = results
     .map((c) => ({ committeeName: c.committeeName, winner: c.candidates.find((cand) => cand.isWinner) }))
@@ -186,16 +204,24 @@ export default function AdminClassDetail() {
           <>
             <label>
               Voting minutes:
-              <input type="number" value={minutes} onChange={(e) => setMinutes(Number(e.target.value))} style={{ width: 60 }} />
+              <input
+                type="number"
+                min={1}
+                max={1440}
+                value={minutes}
+                disabled={busy || !canOpenVoting}
+                onChange={(e) => setMinutes(Number(e.target.value))}
+                style={{ width: 60 }}
+              />
             </label>
-            <button onClick={advanceToVoting}>Open Voting{info?.stageLabel ? ` - ${info.stageLabel}` : ''}</button>
-            <button onClick={closeVoting}>Close Voting (pause)</button>
-            <button onClick={extendTimer}>+10 min</button>
+            <button disabled={busy || !canOpenVoting} onClick={advanceToVoting}>Open Voting{info?.stageLabel ? ` - ${info.stageLabel}` : ''}</button>
+            <button disabled={busy || !canCloseVoting} onClick={closeVoting}>Close Voting (pause)</button>
+            <button disabled={busy || !canExtendTimer} onClick={extendTimer}>+10 min</button>
           </>
         )}
-        <button onClick={loadNonVoters}>Show non-voters</button>
+        <button disabled={busy} onClick={loadNonVoters}>Show non-voters</button>
         {canManage && (
-          <button className="primary" onClick={announce}>
+          <button className="primary" disabled={busy || !canAnnounce} onClick={announce}>
             {info?.stage && info.stage !== 'Committees' ? `Announce ${info.stageLabel} & go to next step` : 'Announce Winners'}
           </button>
         )}
@@ -229,9 +255,17 @@ export default function AdminClassDetail() {
           <div className="button-row">
             <label>
               Revote minutes:
-              <input type="number" value={revoteMinutes} onChange={(e) => setRevoteMinutes(Number(e.target.value))} style={{ width: 60 }} />
+              <input
+                type="number"
+                min={1}
+                max={1440}
+                value={revoteMinutes}
+                disabled={busy || !canStartRevote}
+                onChange={(e) => setRevoteMinutes(Number(e.target.value))}
+                style={{ width: 60 }}
+              />
             </label>
-            <button onClick={startRevote}>Start Revote</button>
+            <button disabled={busy || !canStartRevote} onClick={startRevote}>Start Revote</button>
           </div>
         </div>
       )}
