@@ -4,13 +4,15 @@ import { getErrorMessage } from '../api/client';
 import { getCommittees, getMyNomination, getStage, nominate } from '../api/election';
 import StageStepper from '../components/StageStepper';
 import { ConfirmDialog } from '../components/Modal';
+import { useToast } from '../context/ToastContext';
 import useAutoRefresh from '../hooks/useAutoRefresh';
 
 export default function NominationPage() {
+  const toast = useToast();
   const [committees, setCommittees] = useState([]);
   const [myNomination, setMyNomination] = useState(null);
   const [stage, setStage] = useState(null);
-  const [message, setMessage] = useState('');
+  const [loadError, setLoadError] = useState('');
   const [loading, setLoading] = useState(true);
   const [confirmTarget, setConfirmTarget] = useState(null); // the committee pending confirmation
 
@@ -25,8 +27,9 @@ export default function NominationPage() {
       setCommittees(committeesData);
       setMyNomination(myNomData);
       setStage(stageData);
+      setLoadError('');
     } catch (err) {
-      if (!silent) setMessage(getErrorMessage(err));
+      if (!silent) setLoadError(getErrorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -39,13 +42,12 @@ export default function NominationPage() {
 
   const confirmNominate = async () => {
     if (!confirmTarget) return;
-    setMessage('');
     try {
       const res = await nominate(confirmTarget.committeeId);
-      setMessage(res.message);
+      toast.success(res.message);
       await load();
     } catch (err) {
-      setMessage(getErrorMessage(err));
+      toast.error(getErrorMessage(err));
     } finally {
       setConfirmTarget(null);
     }
@@ -76,7 +78,7 @@ export default function NominationPage() {
         </div>
       )}
 
-      {message && <p className="info">{String(message)}</p>}
+      {loadError && <p className="error">{String(loadError)}</p>}
 
       {!nominationOpen && (
         <div className="card">

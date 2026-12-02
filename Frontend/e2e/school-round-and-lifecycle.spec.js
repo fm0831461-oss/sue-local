@@ -146,7 +146,7 @@ test.describe('School round, winners, and election lifecycle', () => {
       page.waitForResponse((r) => r.url().includes('/SchoolElection/admin/assign-remaining') && r.status() === 200),
       page.click('button:has-text("Fill empty committees automatically")'),
     ]);
-    await expect(page.locator('.info')).toContainText('got a candidate');
+    await expect(page.locator('.toast', { hasText: 'got a candidate' })).toBeVisible();
     await Promise.all([
       page.waitForResponse((r) => r.url().includes('/SchoolElection/admin/open-committees-voting') && r.status() === 200),
       page.click('button:has-text("Open committees voting")'),

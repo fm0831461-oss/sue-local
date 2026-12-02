@@ -11,14 +11,15 @@ import useAsyncData from '../hooks/useAsyncData';
 import PageHeader from '../components/PageHeader';
 import { ErrorState, LoadingState } from '../components/PageState';
 import { ConfirmDialog } from '../components/Modal';
+import { useToast } from '../context/ToastContext';
 import { minutesLeft } from '../components/adminShared';
 import { SchoolIcon, TrophyIcon, CheckCircleIcon, EyeIcon } from '../components/icons';
 
 // School-level round: Secretary -> Assistant Secretary -> the 5 school committees.
 // Every student can watch it; only the class winners (the "22") can nominate and vote.
 export default function SchoolRoundPage() {
+  const toast = useToast();
   const { data, error, reload: load } = useAsyncData(getSchoolRoundMe, { refreshMs: 5000 });
-  const [message, setMessage] = useState('');
   const [picked, setPicked] = useState(null);          // single-position vote
   const [picks, setPicks] = useState({});              // committees vote: committeeId -> candidateId
   const [busy, setBusy] = useState(false);
@@ -28,11 +29,11 @@ export default function SchoolRoundPage() {
     setBusy(true);
     try {
       const res = await fn();
-      setMessage(res.message);
+      toast.success(res.message);
       await load();
       return true;
     } catch (err) {
-      setMessage(getErrorMessage(err));
+      toast.error(getErrorMessage(err));
       return false;
     } finally {
       setBusy(false);
@@ -317,7 +318,6 @@ export default function SchoolRoundPage() {
         </div>
       )}
 
-      {message && <p className="info">{message}</p>}
       {data.message && <p className="error">{data.message}</p>}
       {body}
 

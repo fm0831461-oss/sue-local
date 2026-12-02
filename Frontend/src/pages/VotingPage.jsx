@@ -4,12 +4,16 @@ import * as signalR from '@microsoft/signalr';
 import { HUB_URL, getErrorMessage } from '../api/client';
 import { getBallot, getHasSubmitted, getVotingStatus, saveDraft, submitVote } from '../api/voting';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import StageStepper from '../components/StageStepper';
 import { ConfirmDialog } from '../components/Modal';
 import useAutoRefresh from '../hooks/useAutoRefresh';
 
 export default function VotingPage() {
   const { auth } = useAuth();
+  const toast = useToast();
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
 
   const [ballot, setBallot] = useState([]);
   const [openCommittee, setOpenCommittee] = useState(null);
@@ -168,7 +172,7 @@ export default function VotingPage() {
     connection.on('VotingOpened', async (data) => {
       if (disposed || data.classId !== classId) return;
       setWarning(null);
-      setMessage('Voting is now open.');
+      toastRef.current?.info('Voting is now open.');
       await loadStatusRef.current?.();
     });
 
@@ -248,7 +252,7 @@ export default function VotingPage() {
         else next[committeeId] = previousChoice;
         return next;
       });
-      setMessage(getErrorMessage(err) || 'Could not save your choice, please try again.');
+      toast.error(getErrorMessage(err) || 'Could not save your choice, please try again.');
     } finally {
       setSavingDrafts((n) => Math.max(0, n - 1));
     }
@@ -261,11 +265,11 @@ export default function VotingPage() {
     setSubmitting(true);
     try {
       const res = await submitVote(roundType, roundNumber);
-      setMessage(res.message);
+      toast.success(res.message);
       setSubmitted(true);
       setShowConfirm(false);
     } catch (err) {
-      setMessage(getErrorMessage(err) || 'Something went wrong.');
+      toast.error(getErrorMessage(err) || 'Something went wrong.');
       setShowConfirm(false);
       await loadStatus(true);
     } finally {

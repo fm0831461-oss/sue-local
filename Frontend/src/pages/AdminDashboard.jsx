@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { getErrorMessage } from '../api/client';
 import { getElectionStatus, resetElection, startElection } from '../api/superAdmin';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import { DonutChart, HBars, StackedBar } from '../components/charts';
 import { PHASES, minutesLeft, pct, phaseColor, phaseLabel, useAdminData } from '../components/adminShared';
 import PageHeader from '../components/PageHeader';
@@ -13,13 +14,13 @@ import { GraduationIcon, CheckCircleIcon, UserPlusIcon, SchoolIcon, ScaleIcon, A
 
 export default function AdminDashboard() {
   const { auth } = useAuth();
+  const toast = useToast();
   const isSuperAdmin = auth?.role === 'SuperAdmin';
 
   const [electionStatus, setElectionStatus] = useState(null);
   const [statusLoading, setStatusLoading] = useState(isSuperAdmin);
   const [busyAction, setBusyAction] = useState(null); // 'start' | 'reset' | null
   const [confirmAction, setConfirmAction] = useState(null); // 'start' | 'reset' | null
-  const [actionFeedback, setActionFeedback] = useState(null); // { type: 'success' | 'error', text: string }
 
   const hasActiveElection = Boolean(electionStatus?.hasActiveElection);
   const adminDataEnabled = !isSuperAdmin || hasActiveElection;
@@ -32,11 +33,11 @@ export default function AdminDashboard() {
       const data = await getElectionStatus();
       setElectionStatus(data);
     } catch (err) {
-      setActionFeedback({ type: 'error', text: getErrorMessage(err) });
+      toast.error(getErrorMessage(err));
     } finally {
       setStatusLoading(false);
     }
-  }, [isSuperAdmin]);
+  }, [isSuperAdmin, toast]);
 
   useEffect(() => {
     loadElectionStatus();
@@ -47,15 +48,14 @@ export default function AdminDashboard() {
     if (!action || !isSuperAdmin) return;
     setConfirmAction(null);
     setBusyAction(action);
-    setActionFeedback(null);
 
     try {
       const res = action === 'start' ? await startElection() : await resetElection();
-      setActionFeedback({ type: 'success', text: res?.message || 'Operation completed successfully.' });
+      toast.success(res?.message || 'Operation completed successfully.');
       // Updating election status toggles adminDataEnabled, which cleanly triggers or clears useAdminData.
       await loadElectionStatus();
     } catch (err) {
-      setActionFeedback({ type: 'error', text: getErrorMessage(err) });
+      toast.error(getErrorMessage(err));
     } finally {
       setBusyAction(null);
     }
@@ -118,9 +118,6 @@ export default function AdminDashboard() {
 
   const lifecyclePanel = isSuperAdmin ? (
     <>
-      {actionFeedback && (
-        <div className={`alert-banner ${actionFeedback.type}`}>{actionFeedback.text}</div>
-      )}
       <section className="panel election-lifecycle-panel">
         <div className="election-lifecycle-meta">
           <h3>Election Management</h3>

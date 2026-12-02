@@ -13,6 +13,7 @@ import {
   startRevote as startRevoteApi,
 } from '../api/admin';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import RefreshButton from '../components/RefreshButton';
 import StageStepper from '../components/StageStepper';
 import { ConfirmDialog } from '../components/Modal';
@@ -25,6 +26,7 @@ export default function AdminClassDetail() {
   const { id } = useParams();
   const classId = Number(id);
   const { auth } = useAuth();
+  const toast = useToast();
 
   // Only an Admin looking at their assigned class can view/manage it.
   const canManage = auth?.role === 'Admin' && auth?.adminClassId === classId;
@@ -105,24 +107,26 @@ export default function AdminClassDetail() {
     const minutesError = validateTimerMinutes(minutes);
     if (minutesError) {
       setMessage(minutesError);
+      toast.error(minutesError);
       return;
     }
+    setMessage('');
     try {
       const res = await advanceToVotingApi(classId, minutes);
-      setMessage(res.message);
+      toast.success(res.message);
       await load();
     } catch (err) {
-      setMessage(getErrorMessage(err));
+      toast.error(getErrorMessage(err));
     }
   });
 
   const executeCloseVoting = () => runAction(async () => {
     try {
       const res = await closeVotingApi(classId);
-      setMessage(res.message);
+      toast.success(res.message);
       await load();
     } catch (err) {
-      setMessage(getErrorMessage(err));
+      toast.error(getErrorMessage(err));
     }
   });
 
@@ -135,20 +139,20 @@ export default function AdminClassDetail() {
         return;
       }
       const res = await closeVotingApi(classId);
-      setMessage(res.message);
+      toast.success(res.message);
       await load();
     } catch (err) {
-      setMessage(getErrorMessage(err));
+      toast.error(getErrorMessage(err));
     }
   });
 
   const extendTimer = () => runAction(async () => {
     try {
       await extendTimerApi(classId, 10);
-      setMessage('Timer extended by 10 minutes.');
+      toast.success('Timer extended by 10 minutes.');
       await load();
     } catch (err) {
-      setMessage(getErrorMessage(err));
+      toast.error(getErrorMessage(err));
     }
   });
 
@@ -157,25 +161,27 @@ export default function AdminClassDetail() {
     const minutesError = validateTimerMinutes(revoteMinutes);
     if (minutesError) {
       setMessage(minutesError);
+      toast.error(minutesError);
       return;
     }
+    setMessage('');
     try {
       const res = await startRevoteApi(classId, revoteMinutes);
-      setMessage(res.message);
+      toast.success(res.message);
       await load();
     } catch (err) {
-      setMessage(getErrorMessage(err));
+      toast.error(getErrorMessage(err));
     }
   });
 
   const announce = () => runAction(async () => {
     try {
       const res = await announceClass(classId);
-      setMessage(res.message);
+      toast.success(res.message);
       await load();
       setShowWinnersBadge(true);
     } catch (err) {
-      setMessage(getErrorMessage(err));
+      toast.error(getErrorMessage(err));
       await load();
     }
   });

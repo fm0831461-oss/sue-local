@@ -944,6 +944,61 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .election-lifecycle-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 
 /* =========================
+   Toast Notifications
+========================= */
+
+.toast-viewport {
+  position: fixed;
+  top: var(--space-5);
+  right: var(--space-5);
+  z-index: var(--z-toast);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(380px, calc(100vw - 24px));
+  pointer-events: none;
+}
+.toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: var(--space-3) 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg-main);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--info);
+  box-shadow: var(--shadow-lg);
+  color: var(--text);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+.toast-success { border-left-color: var(--success); }
+.toast-success .toast-icon { color: var(--success-dark); }
+.toast-error { border-left-color: var(--primary-hover); background: var(--danger-bg); color: var(--primary-dark); border-color: var(--primary-border); }
+.toast-error .toast-icon { color: var(--primary-hover); }
+.toast-info { border-left-color: var(--info); }
+.toast-info .toast-icon { color: var(--info-dark); }
+.toast-icon { display: inline-flex; align-items: center; margin-top: 1px; flex-shrink: 0; }
+.toast-message { flex: 1; min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
+.toast-close {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 18px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+}
+.toast-close:hover:not(:disabled) { background: rgba(0, 0, 0, 0.06); color: var(--text); border-color: transparent; }
+
+/* =========================
    Responsive
 ========================= */
 
@@ -973,6 +1028,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 
 @media (max-width: 480px) {
   .stage-stepper li { flex: 1 1 100%; }
+  .toast-viewport { top: var(--space-3); right: var(--space-3); left: var(--space-3); width: auto; }
 }
 
 @media (prefers-reduced-motion: reduce) {

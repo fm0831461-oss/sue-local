@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { getErrorMessage } from '../api/client';
 import { getSchoolRoundAdminStatus, runSchoolRoundAdminAction } from '../api/schoolRound';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import useAsyncData from '../hooks/useAsyncData';
 import PageHeader from '../components/PageHeader';
 import { ErrorState, LoadingState } from '../components/PageState';
@@ -72,10 +73,11 @@ function MinutesInput({ label, value, onChange }) {
 
 export default function AdminSchoolRound() {
   const { auth } = useAuth();
+  const toast = useToast();
   const canManage = auth?.role === 'SuperAdmin';   // only the union Admin runs the school round
 
   const { data, error, reload: load } = useAsyncData(getSchoolRoundAdminStatus, { refreshMs: 5000 });
-  const [message, setMessage] = useState('');
+  const [formError, setFormError] = useState('');
   const [minutes, setMinutes] = useState(30);
   const [revoteMinutes, setRevoteMinutes] = useState(15);
   const [confirmClose, setConfirmClose] = useState(false);
@@ -84,16 +86,18 @@ export default function AdminSchoolRound() {
     if (params && params.minutes !== undefined) {
       const minutesError = validateTimerMinutes(params.minutes);
       if (minutesError) {
-        setMessage(minutesError);
+        setFormError(minutesError);
+        toast.error(minutesError);
         return;
       }
     }
+    setFormError('');
     try {
       const res = await runSchoolRoundAdminAction(path, params);
-      setMessage(res.message);
+      toast.success(res.message);
       await load();
     } catch (err) {
-      setMessage(getErrorMessage(err));
+      toast.error(getErrorMessage(err));
       await load();
     }
   };
@@ -130,7 +134,7 @@ export default function AdminSchoolRound() {
         <div className="readonly-banner"><LockIcon className="ico" /> Read-only. Only the Admin can run the school round.</div>
       )}
       {data.message && <p className="error">{data.message}</p>}
-      {message && <p className="info">{message}</p>}
+      {formError && <p className="error">{formError}</p>}
 
       <div className="stage-steps">
         {STEPS.map((label, i) => (
