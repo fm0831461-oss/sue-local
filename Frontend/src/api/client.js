@@ -35,10 +35,9 @@
 
 import axios from 'axios';
 
-// Change this if your backend runs on a different port (check the
-// "Now listening on: ..." line when you run `dotnet run`).
-export const API_BASE_URL = 'http://localhost:5000/api';
-export const HUB_URL = 'http://localhost:5000/hubs/voting';
+// Configured via Vite env vars (VITE_API_BASE_URL, VITE_HUB_URL) with localhost defaults.
+export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api').replace(/\/+$/, '');
+export const HUB_URL = (import.meta.env.VITE_HUB_URL || 'http://localhost:5000/hubs/voting').replace(/\/+$/, '');
 
 const client = axios.create({ baseURL: API_BASE_URL });
 

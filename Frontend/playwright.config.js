@@ -21,6 +21,10 @@ function findCachedChromium() {
 }
 
 const executablePath = findCachedChromium();
+const apiBaseUrl = (process.env.VITE_API_BASE_URL || process.env.E2E_API_URL || 'http://localhost:5000/api').replace(/\/+$/, '');
+const hubUrl = (process.env.VITE_HUB_URL || `${apiBaseUrl.replace(/\/api$/, '')}/hubs/voting`).replace(/\/+$/, '');
+process.env.VITE_API_BASE_URL = apiBaseUrl;
+process.env.VITE_HUB_URL = hubUrl;
 
 export default defineConfig({
   testDir: './e2e',

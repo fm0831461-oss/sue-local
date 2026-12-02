@@ -40,8 +40,8 @@ export default async function globalSetup() {
   });
 
   // Warm the backend SQL connection pool after --reset so the first spec does not hit a terminated pooled connection.
-  const apiUrl = process.env.E2E_API_URL || 'http://localhost:5000/api';
-  for (let attempt = 0; attempt < 5; attempt++) {
+  const apiUrl = (process.env.VITE_API_BASE_URL || process.env.E2E_API_URL || 'http://localhost:5000/api').replace(/\/+$/, '');
+  for (let attempt = 0; attempt < 12; attempt++) {
     try {
       const res = await fetch(`${apiUrl}/Auth/login`, {
         method: 'POST',

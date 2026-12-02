@@ -1,4 +1,5 @@
-export const API_URL = process.env.E2E_API_URL || 'http://localhost:5000/api';
+export const API_URL = (process.env.VITE_API_BASE_URL || process.env.E2E_API_URL || 'http://localhost:5000/api').replace(/\/+$/, '');
+export const HUB_URL = (process.env.VITE_HUB_URL || `${API_URL.replace(/\/api$/, '')}/hubs/voting`).replace(/\/+$/, '');
 
 export async function apiRequest(method, endpoint, token = null, body = null) {
   const headers = {};
