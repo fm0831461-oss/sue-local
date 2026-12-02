@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import * as signalR from '@microsoft/signalr';
-import client, { HUB_URL } from '../api/client';
+import client, { HUB_URL, getErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import StageStepper from '../components/StageStepper';
 import useAutoRefresh from '../hooks/useAutoRefresh';
@@ -12,6 +12,8 @@ export default function VotingPage() {
   const [openCommittee, setOpenCommittee] = useState(null);
   const [choices, setChoices] = useState({});
   const [submitted, setSubmitted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [savingDrafts, setSavingDrafts] = useState(0);
   const [showConfirm, setShowConfirm] = useState(false);
 
   const [warning, setWarning] = useState(null);
@@ -33,9 +35,11 @@ export default function VotingPage() {
 
   const connectionRef = useRef(null);
   const ballotRef = useRef([]);
+  const choicesRef = useRef({});
   const loadedKeyRef = useRef('');
   const loadStatusRef = useRef(null);
   ballotRef.current = ballot;
+  choicesRef.current = choices;
 
   const load = async (rt, rn) => {
     try {
@@ -251,27 +255,45 @@ useEffect(() => {
   }, [auth?.classId, auth?.token]);
 
   const pick = async (committeeId, candidateId) => {
-    if (phase !== 'Voting') return;
+    if (phase !== 'Voting' || submitting) return;
 
+    const previousChoice = choicesRef.current[committeeId];
     setChoices((prev) => ({ ...prev, [committeeId]: candidateId }));
+    setSavingDrafts((n) => n + 1);
     try {
       await client.put('/Voting/draft', { committeeId, candidateId }, { params: { roundType, roundNumber } });
+      setMessage('');
     } catch (err) {
-      setMessage(err.response?.data?.message || 'Could not save your choice, please try again.');
+      setChoices((prev) => {
+        // Only roll back if this failed request is still the latest selection for this committee.
+        if (prev[committeeId] !== candidateId) return prev;
+        const next = { ...prev };
+        if (previousChoice === undefined) delete next[committeeId];
+        else next[committeeId] = previousChoice;
+        return next;
+      });
+      setMessage(getErrorMessage(err) || 'Could not save your choice, please try again.');
+    } finally {
+      setSavingDrafts((n) => Math.max(0, n - 1));
     }
   };
 
   const allPicked = ballot.length > 0 && ballot.every((c) => choices[c.committeeId]);
 
   const confirmSubmit = async () => {
+    if (submitting || savingDrafts > 0) return;
+    setSubmitting(true);
     try {
       const res = await client.post('/Voting/submit', null, { params: { roundType, roundNumber } });
       setMessage(res.data.message);
       setSubmitted(true);
       setShowConfirm(false);
     } catch (err) {
-      setMessage(err.response?.data?.message || 'Something went wrong.');
+      setMessage(getErrorMessage(err) || 'Something went wrong.');
       setShowConfirm(false);
+      await loadStatus(true);
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -344,7 +366,7 @@ useEffect(() => {
       ))}
 
       {phase === 'Voting' && (
-        <button className="primary" disabled={!allPicked || timeLeft === 0} onClick={() => setShowConfirm(true)}>
+        <button className="primary" disabled={!allPicked || submitting || savingDrafts > 0} onClick={() => setShowConfirm(true)}>
           Done
         </button>
       )}
@@ -361,8 +383,10 @@ useEffect(() => {
             </ul>
             <p>Are you sure? You will not be able to change your vote after this.</p>
             <div className="modal-actions">
-              <button onClick={() => setShowConfirm(false)}>Cancel</button>
-              <button className="primary" onClick={confirmSubmit}>Yes, submit my vote</button>
+              <button disabled={submitting} onClick={() => setShowConfirm(false)}>Cancel</button>
+              <button className="primary" disabled={submitting} onClick={confirmSubmit}>
+                {submitting ? 'Submitting...' : 'Yes, submit my vote'}
+              </button>
             </div>
           </div>
         </div>
