@@ -102,11 +102,16 @@ export default function AdminDashboard() {
         out.push({ tone: 'warn', text: left > 0 ? `${c.className}: voting ends in ${left} min.` : `${c.className}: voting timer has run out.` });
     });
 
-    merged.filter((c) => c.phase === 'Nomination' && c.committeesFilled < totalCommittees).forEach((c) => {
-      out.push({
-        tone: 'warn',
-        text: `${c.className}: ${totalCommittees - c.committeesFilled} committee(s) still have no candidates.`,
-      });
+    merged.filter((c) => c.phase === 'Nomination').forEach((c) => {
+      // Only count committees open up to the class's current stage (Secretary=1, Assistant=2, Committees=all).
+      const expected = c.stage === 'Secretary' ? 1 : c.stage === 'Assistant' ? 2 : totalCommittees;
+      const missing = Math.max(0, expected - c.committeesFilled);
+      if (missing > 0) {
+        out.push({
+          tone: 'warn',
+          text: `${c.className}: ${missing} committee(s) still have no candidates.`,
+        });
+      }
     });
 
     const voting = merged.filter((c) => (c.phase === 'Voting' || c.phase === 'Closed') && c.totalStudents > 0);
@@ -233,13 +238,13 @@ export default function AdminDashboard() {
         <Kpi icon={<GraduationIcon />} label="Students" value={turnout?.totalStudents ?? 0} />
         <Kpi icon={<CheckCircleIcon />} label="Voted" value={turnout?.totalVoted ?? 0} hint={`${turnout?.totalNotVoted ?? 0} remaining`} tone="good" />
         <Kpi icon={<UserPlusIcon />} label="Candidates" value={analytics?.totalCandidates ?? 0} />
-        <Kpi icon={<SchoolIcon />} label="Classes announced" value={`${announced} / ${merged.length}`} />
+        <Kpi icon={<SchoolIcon />} label={isSuperAdmin ? 'Classes announced' : 'Class announced'} value={`${announced} / ${merged.length}`} />
         <Kpi icon={<ScaleIcon />} label="Tied committees" value={tiedTotal} tone={tiedTotal > 0 ? 'bad' : ''} />
       </div>
 
       <div className="admin-grid two">
         <section className="panel">
-          <h3>School-wide turnout</h3>
+          <h3>{isSuperAdmin ? 'School-wide turnout' : 'Class turnout'}</h3>
           <div className="turnout-box">
             <DonutChart value={turnout?.totalVoted ?? 0} total={turnout?.totalStudents ?? 0} />
             <div className="turnout-side">
@@ -269,7 +274,7 @@ export default function AdminDashboard() {
 
       <div className="admin-grid two">
         <section className="panel">
-          <h3>Turnout by class</h3>
+          <h3>{isSuperAdmin ? 'Turnout by class' : 'My class turnout'}</h3>
           <HBars rows={turnoutRows} empty="No classes yet." />
         </section>
 
@@ -300,7 +305,7 @@ export default function AdminDashboard() {
       </div>
 
       <section className="panel">
-        <h3>All classes</h3>
+        <h3>{isSuperAdmin ? 'All classes' : 'My class'}</h3>
         <div className="table-scroll">
           <table className="admin-table">
             <thead>
