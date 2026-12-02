@@ -66,6 +66,55 @@ test.describe('UI/UX, accessibility, mobile navigation, toasts, and reduced moti
     await uiLogout(page);
   });
 
+  test('closed mobile drawer is inert and out of the tab order; open drawer traps Tab; desktop sidebar unchanged', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 844 });
+    await uiLogin(page, 'superadmin@sue-test.local', 'SuperTest!123');
+    await expect(page).toHaveURL(/\/admin$/);
+
+    const sidebar = page.locator('#admin-sidebar');
+    const burger = page.locator('.admin-mobilebar .burger');
+    const focusInDrawer = () => page.evaluate(() => {
+      const aside = document.getElementById('admin-sidebar');
+      return Boolean(aside && aside.contains(document.activeElement));
+    });
+
+    // Closed: inert + aria-hidden, and tabbing through the page never lands inside the drawer.
+    await expect(sidebar).toHaveAttribute('inert', '');
+    await expect(sidebar).toHaveAttribute('aria-hidden', 'true');
+    await page.locator('body').click({ position: { x: 5, y: 300 } });
+    for (let i = 0; i < 25; i++) {
+      await page.keyboard.press('Tab');
+      expect(await focusInDrawer()).toBe(false);
+    }
+
+    // Open: interactive, focus moves in and Tab / Shift+Tab stay inside.
+    await burger.click();
+    await expect(sidebar).toHaveClass(/\bopen\b/);
+    await expect(sidebar).not.toHaveAttribute('inert', /.*/);
+    await expect(sidebar).not.toHaveAttribute('aria-hidden', /.*/);
+    await expect.poll(focusInDrawer).toBe(true);
+    for (let i = 0; i < 20; i++) {
+      await page.keyboard.press('Tab');
+      expect(await focusInDrawer()).toBe(true);
+    }
+    for (let i = 0; i < 5; i++) {
+      await page.keyboard.press('Shift+Tab');
+      expect(await focusInDrawer()).toBe(true);
+    }
+
+    // Closed again: inert again, focus back on the burger.
+    await page.keyboard.press('Escape');
+    await expect(sidebar).toHaveAttribute('inert', '');
+    await expect(burger).toBeFocused();
+
+    // Desktop: the sidebar is a normal, focusable navigation.
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await expect(sidebar).not.toHaveAttribute('inert', /.*/);
+    await expect(sidebar).not.toHaveAttribute('aria-hidden', /.*/);
+    await page.locator('aside a[href="/admin/committees"]').focus();
+    expect(await focusInDrawer()).toBe(true);
+  });
+
   test('student compact mobile menu toggles cleanly and closes on Escape at 375px', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 844 });
     await uiLogin(page, 's1.boy1@sue-test.local', 'StudentTest!123');

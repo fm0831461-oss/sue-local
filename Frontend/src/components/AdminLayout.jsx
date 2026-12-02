@@ -29,6 +29,9 @@ const SUPER_ONLY_NAV = [
   { to: '/admin/users', label: 'Users', Icon: UsersIcon },
 ];
 
+const MOBILE_DRAWER_QUERY = '(max-width: 900px)';
+const DRAWER_FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 export default function AdminLayout() {
   const { auth, logout } = useAuth();
   const [open, setOpen] = useState(false);
@@ -47,6 +50,30 @@ export default function AdminLayout() {
   };
   const { pathname } = useLocation();
 
+  // Below this width (same as the styles.css breakpoint) the sidebar is an off-canvas drawer.
+  const [isMobile, setIsMobile] = useState(() => window.matchMedia(MOBILE_DRAWER_QUERY).matches);
+  useEffect(() => {
+    const mql = window.matchMedia(MOBILE_DRAWER_QUERY);
+    const onChange = () => setIsMobile(mql.matches);
+    onChange();
+    mql.addEventListener('change', onChange);
+    return () => mql.removeEventListener('change', onChange);
+  }, []);
+
+  // A closed mobile drawer is only moved off-screen, so take it out of the tab order and the accessibility tree.
+  const drawerHidden = isMobile && !open;
+  useEffect(() => {
+    const aside = sidebarRef.current;
+    if (!aside) return;
+    if (drawerHidden) {
+      aside.setAttribute('inert', '');
+      aside.setAttribute('aria-hidden', 'true');
+    } else {
+      aside.removeAttribute('inert');
+      aside.removeAttribute('aria-hidden');
+    }
+  }, [drawerHidden]);
+
   // Close mobile drawer automatically on route changes.
   useEffect(() => {
     setOpen(false);
@@ -63,7 +90,28 @@ export default function AdminLayout() {
       const raf = requestAnimationFrame(() => focusTarget?.focus());
 
       const onKeyDown = (e) => {
-        if (e.key === 'Escape') setOpen(false);
+        if (e.key === 'Escape') {
+          setOpen(false);
+          return;
+        }
+        // Keep Tab focus inside the open drawer.
+        if (e.key === 'Tab') {
+          const aside = sidebarRef.current;
+          if (!aside) return;
+          const focusables = Array.from(aside.querySelectorAll(DRAWER_FOCUSABLE))
+            .filter((el) => el.offsetParent !== null);
+          if (focusables.length === 0) return;
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          const active = document.activeElement;
+          if (e.shiftKey && (active === first || !aside.contains(active))) {
+            e.preventDefault();
+            last.focus();
+          } else if (!e.shiftKey && (active === last || !aside.contains(active))) {
+            e.preventDefault();
+            first.focus();
+          }
+        }
       };
       window.addEventListener('keydown', onKeyDown);
 
