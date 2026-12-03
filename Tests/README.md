@@ -58,7 +58,12 @@ Playwright starts its **own dedicated servers**; do not start the backend or `np
 - a test backend (`dotnet run --project Backend/SchoolElections.csproj --no-launch-profile`, from the repository root) on `http://localhost:5055`, using `ConnectionStrings__SchoolElectionsDB` and `Jwt__Key` from your env file;
 - a Vite dev server on `http://localhost:5174` whose `VITE_API_BASE_URL` / `VITE_HUB_URL` point to that backend.
 
-Every API helper and the browser only talk to these two servers. Before any server starts, the Playwright config runs the seeder in `--validate-only` mode, which resolves the **effective** database with `SqlConnectionStringBuilder` (repeated `Database=` / `Initial Catalog=` keys included) and aborts the run unless it ends with `_Test`. Playwright also refuses to start when `Jwt__Key` is missing, or when one of the two ports is already in use (an existing server is never reused).
+Every API helper and the browser only talk to these two servers. The test database is guarded twice, and nothing in the environment can skip either check:
+
+1. When the Playwright config loads (in every Playwright process), it parses `ConnectionStrings__SchoolElectionsDB` (quoted values included) and runs the seeder in `--validate-only` mode, which resolves the **effective** database with `SqlConnectionStringBuilder` (repeated `Database=` / `Initial Catalog=` keys included) and aborts the run unless it ends with `_Test`.
+2. The backend `webServer` command runs the same `--validate-only` check in the same shell, with exactly the environment the backend gets, and starts the backend only when it succeeds.
+
+ASP.NET Core also reads the connection string from aliases such as `SQLCONNSTR_SchoolElectionsDB`, `CUSTOMCONNSTR_SchoolElectionsDB`, a variable literally named `ConnectionStrings:SchoolElectionsDB`, other letter casings, or `DOTNET_` / `ASPNETCORE_` prefixed forms. The Playwright config drops such inherited variables (with a warning) before starting anything, and `--validate-only` refuses while one is present. Playwright also refuses to start when `Jwt__Key` is missing, or when one of the two ports is already in use (an existing server is never reused).
 
 You can run the same check by hand: `dotnet run --project Tests/SchoolElections.E2ESeeder/SchoolElections.E2ESeeder.csproj -- --validate-only` (it never touches the database).
 

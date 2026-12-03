@@ -54,6 +54,30 @@ static async Task RefreshDateRelativeRecordsAsync(AppDbContext db, SueOptions su
     await db.SaveChangesAsync();
 }
 
+// ASP.NET Core maps more environment variables than ConnectionStrings__SchoolElectionsDB onto the configuration key
+// ConnectionStrings:SchoolElectionsDB: the SQLCONNSTR_ / CUSTOMCONNSTR_ / ... prefixes, a literal "ConnectionStrings:..."
+// name, other letter casings, and the DOTNET_ / ASPNETCORE_ prefixed forms. Any of them could replace the validated
+// value inside the backend, so --validate-only refuses while one is present. Returns the names only, never values.
+static List<string> ConnectionStringAliases()
+{
+    const string canonical = "ConnectionStrings__SchoolElectionsDB";
+    string[] hostPrefixes = { "DOTNET_", "ASPNETCORE_" };
+    string[] connPrefixes = { "SQLCONNSTR_", "SQLAZURECONNSTR_", "MYSQLCONNSTR_", "CUSTOMCONNSTR_", "POSTGRESQLCONNSTR_" };
+    var aliases = new List<string>();
+    foreach (var name in Environment.GetEnvironmentVariables().Keys.Cast<string>())
+    {
+        if (name == canonical) continue;
+        var key = name;
+        var host = hostPrefixes.FirstOrDefault(p => key.StartsWith(p, StringComparison.OrdinalIgnoreCase));
+        if (host != null) key = key[host.Length..];
+        key = key.Replace("__", ":");
+        var conn = connPrefixes.FirstOrDefault(p => key.StartsWith(p, StringComparison.OrdinalIgnoreCase));
+        if (conn != null) key = "ConnectionStrings:" + key[conn.Length..];
+        if (string.Equals(key, "ConnectionStrings:SchoolElectionsDB", StringComparison.OrdinalIgnoreCase)) aliases.Add(name);
+    }
+    return aliases;
+}
+
 var connStr = Environment.GetEnvironmentVariable("ConnectionStrings__SchoolElectionsDB");
 if (string.IsNullOrWhiteSpace(connStr))
 {
@@ -79,9 +103,17 @@ if (string.IsNullOrWhiteSpace(csb.InitialCatalog) || !csb.InitialCatalog.EndsWit
     return 2;
 }
 
-// Used by the Playwright config before it starts any server: only check, never touch the database.
+// Used by the Playwright config at load time and again by the backend webServer command right before it starts the
+// backend with this same environment: only check, never touch the database.
 if (args.Contains("--validate-only"))
 {
+    var aliases = ConnectionStringAliases();
+    if (aliases.Count > 0)
+    {
+        Console.Error.WriteLine("REFUSING TO RUN: these environment variables would also set ConnectionStrings:SchoolElectionsDB " +
+                                $"in the backend: {string.Join(", ", aliases)}. Unset them.");
+        return 2;
+    }
     Console.WriteLine($"OK: the effective database '{csb.InitialCatalog}' ends with '_Test'.");
     return 0;
 }

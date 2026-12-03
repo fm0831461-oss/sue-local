@@ -11,8 +11,9 @@ import {
   frontendRoot,
   repoRoot,
   requireJwtKey,
+  backendServerCommand,
   requireTestConnectionString,
-  resolveDotnetBin,
+  scrubConnectionStringAliases,
   validateEffectiveTestDatabase,
 } from './e2e/test-env.js';
 
@@ -34,10 +35,24 @@ function findCachedChromium() {
 }
 
 // Refuse to start anything unless the connection string targets a *_Test database.
+// Inherited aliases (SQLCONNSTR_SchoolElectionsDB, "ConnectionStrings:SchoolElectionsDB", ...) would override or
+// replace the validated value inside the backend; drop them before any check or child process sees the environment.
+const removedAliases = scrubConnectionStringAliases();
+if (removedAliases.length > 0) {
+  console.warn(`Ignoring inherited environment variables that alias the test connection string: ${removedAliases.join(', ')}`);
+}
 const testConnectionString = requireTestConnectionString();
 const jwtKey = requireJwtKey();
-// The config is loaded again inside each worker process; the servers were already guarded by the main process.
-if (!process.env.TEST_WORKER_INDEX) validateEffectiveTestDatabase();
+const backendEnv = {
+  ...process.env,
+  ASPNETCORE_ENVIRONMENT: 'Development',
+  ASPNETCORE_URLS: E2E_BACKEND_ORIGIN,
+  ConnectionStrings__SchoolElectionsDB: testConnectionString,
+  Jwt__Key: jwtKey,
+  Cors__AllowedOrigins__0: E2E_WEB_ORIGIN,
+};
+// Early fail at config load, in every process that loads the config.
+validateEffectiveTestDatabase(backendEnv);
 
 const executablePath = findCachedChromium();
 
@@ -53,7 +68,8 @@ export default defineConfig({
   // Dedicated servers for the suite: never reuse whatever happens to listen on these ports.
   webServer: [
     {
-      command: `"${resolveDotnetBin()}" run --project Backend/SchoolElections.csproj --no-launch-profile`,
+      // Re-validates with this exact environment right before the backend starts; see backendServerCommand().
+      command: backendServerCommand(),
       cwd: repoRoot,
       // Unauthenticated GET answers 401 once the API is up.
       url: `${API_URL}/Voting/status`,
@@ -61,14 +77,7 @@ export default defineConfig({
       timeout: 180_000,
       stdout: 'ignore',
       stderr: 'pipe',
-      env: {
-        ...process.env,
-        ASPNETCORE_ENVIRONMENT: 'Development',
-        ASPNETCORE_URLS: E2E_BACKEND_ORIGIN,
-        ConnectionStrings__SchoolElectionsDB: testConnectionString,
-        Jwt__Key: jwtKey,
-        Cors__AllowedOrigins__0: E2E_WEB_ORIGIN,
-      },
+      env: backendEnv,
     },
     {
       command: `npx vite --port ${E2E_WEB_PORT} --strictPort`,
