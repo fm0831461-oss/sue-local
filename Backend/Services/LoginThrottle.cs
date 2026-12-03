@@ -27,14 +27,18 @@ public class LoginThrottle : ILoginThrottle
     private readonly TimeSpan _lockoutWindow;
 
     // IMemoryCache.GetOrCreate is not atomic: concurrent first failures for one account could each create their own
-    // state and lose counts. Every read-modify-write of the per-account state happens under this lock (login
-    // failures are rare and the critical section is tiny, so one lock is enough).
+    // state and lose counts. Every read-modify-write of the per-account state happens under this lock (the critical
+    // sections are tiny, so one lock is enough).
     private readonly object _sync = new();
+
+    // Recorded failures live in the cache and expire with the failure window. Password checks that are still running
+    // are counted separately, never expire, and are only removed when the last one ends, so neither a success
+    // (which resets the failures) nor the window expiry can drop the reservations of checks still in flight.
+    private readonly Dictionary<string, int> _inFlight = new();
 
     private sealed class FailedAttemptState
     {
         public int Count;
-        public int InFlight;
         public DateTimeOffset ExpiresAt;
     }
 
@@ -42,14 +46,12 @@ public class LoginThrottle : ILoginThrottle
     {
         private readonly LoginThrottle _owner;
         private readonly string _key;
-        private readonly FailedAttemptState _reserved;
         private int _done;
 
-        public LoginAttempt(LoginThrottle owner, string key, FailedAttemptState reserved)
+        public LoginAttempt(LoginThrottle owner, string key)
         {
             _owner = owner;
             _key = key;
-            _reserved = reserved;
         }
 
         private bool Finish() => Interlocked.Exchange(ref _done, 1) == 0;
@@ -59,8 +61,8 @@ public class LoginThrottle : ILoginThrottle
             if (!Finish()) return;
             lock (_owner._sync)
             {
-                _reserved.InFlight--;
-                _owner._cache.Remove(_key);
+                _owner.ReleaseLocked(_key);
+                _owner._cache.Remove(_key);   // failures and window reset; other checks keep their reservations
             }
         }
 
@@ -69,7 +71,7 @@ public class LoginThrottle : ILoginThrottle
             if (!Finish()) return;
             lock (_owner._sync)
             {
-                _reserved.InFlight--;
+                _owner.ReleaseLocked(_key);
                 _owner.CountFailureLocked(_key, DateTimeOffset.UtcNow);
             }
         }
@@ -79,7 +81,7 @@ public class LoginThrottle : ILoginThrottle
             if (!Finish()) return;
             lock (_owner._sync)
             {
-                _reserved.InFlight--;
+                _owner.ReleaseLocked(_key);
             }
         }
     }
@@ -97,8 +99,8 @@ public class LoginThrottle : ILoginThrottle
     private static long RetryAfter(FailedAttemptState state, DateTimeOffset now) =>
         Math.Max(1, (long)Math.Ceiling((state.ExpiresAt - now).TotalSeconds));
 
-    // Live (unexpired) state of the account, or null. Caller holds _sync.
-    private FailedAttemptState? LiveStateLocked(string key, DateTimeOffset now)
+    // Live (unexpired) failure state of the account, or null. Caller holds _sync.
+    private FailedAttemptState? LiveFailuresLocked(string key, DateTimeOffset now)
     {
         if (!_cache.TryGetValue(key, out FailedAttemptState? state) || state == null) return null;
         if (state.ExpiresAt > now) return state;
@@ -106,22 +108,27 @@ public class LoginThrottle : ILoginThrottle
         return null;
     }
 
-    // Counts one failure; the lockout window starts at the first counted failure. Caller holds _sync.
+    // Counts one failure; the window starts at the first failure and is not extended by later ones. Caller holds _sync.
     private FailedAttemptState CountFailureLocked(string key, DateTimeOffset now)
     {
-        var state = LiveStateLocked(key, now);
+        var state = LiveFailuresLocked(key, now);
         if (state == null)
         {
-            state = new FailedAttemptState();
-            _cache.Set(key, state);
-        }
-        if (state.Count == 0)
-        {
-            state.ExpiresAt = now.Add(_lockoutWindow);
-            _cache.Set(key, state, state.ExpiresAt);
+            state = new FailedAttemptState { ExpiresAt = now.Add(_lockoutWindow) };
+            _cache.Set(key, state, new MemoryCacheEntryOptions { AbsoluteExpirationRelativeToNow = _lockoutWindow });
         }
         state.Count++;
         return state;
+    }
+
+    private int InFlightLocked(string key) => _inFlight.TryGetValue(key, out var n) ? n : 0;
+
+    // Caller holds _sync.
+    private void ReleaseLocked(string key)
+    {
+        var n = InFlightLocked(key) - 1;
+        if (n > 0) _inFlight[key] = n;
+        else _inFlight.Remove(key);
     }
 
     public ILoginAttempt? TryBeginAttempt(string email, out long retryAfterSeconds)
@@ -131,20 +138,16 @@ public class LoginThrottle : ILoginThrottle
         lock (_sync)
         {
             var now = DateTimeOffset.UtcNow;
-            var state = LiveStateLocked(key, now);
-            if (state == null)
+            var failures = LiveFailuresLocked(key, now);
+            var inFlight = InFlightLocked(key);
+            if ((failures?.Count ?? 0) + inFlight >= _maxFailedAttempts)
             {
-                // Holds only in-flight attempts until the first failure starts the real window.
-                state = new FailedAttemptState { ExpiresAt = now.Add(_lockoutWindow) };
-                _cache.Set(key, state, state.ExpiresAt);
-            }
-            if (state.Count + state.InFlight >= _maxFailedAttempts)
-            {
-                retryAfterSeconds = RetryAfter(state, now);
+                // Locked out: until the window ends. Full only because of running checks: they end within seconds.
+                retryAfterSeconds = failures != null && failures.Count >= _maxFailedAttempts ? RetryAfter(failures, now) : 1;
                 return null;
             }
-            state.InFlight++;
-            return new LoginAttempt(this, key, state);
+            _inFlight[key] = inFlight + 1;
+            return new LoginAttempt(this, key);
         }
     }
 
@@ -154,16 +157,10 @@ public class LoginThrottle : ILoginThrottle
         var key = KeyFor(email);
         lock (_sync)
         {
-            if (!_cache.TryGetValue(key, out FailedAttemptState? state) || state == null)
-                return false;
-
-            if (state.ExpiresAt <= DateTimeOffset.UtcNow)
-            {
-                _cache.Remove(key);
-                return false;
-            }
-            if (state.Count < _maxFailedAttempts) return false;
-            retryAfterSeconds = Math.Max(1, (long)Math.Ceiling((state.ExpiresAt - DateTimeOffset.UtcNow).TotalSeconds));
+            var now = DateTimeOffset.UtcNow;
+            var state = LiveFailuresLocked(key, now);
+            if (state == null || state.Count < _maxFailedAttempts) return false;
+            retryAfterSeconds = RetryAfter(state, now);
             return true;
         }
     }

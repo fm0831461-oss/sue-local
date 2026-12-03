@@ -8,7 +8,13 @@ namespace SchoolElections.Tests;
 // Pure unit tests (no database): the per-account login throttle must count every failure, even concurrent ones.
 public class LoginThrottleTests
 {
-    private static LoginThrottle CreateThrottle(int maxFailedAttempts)
+    // Lets a test move the cache's clock (entry expiry) forward.
+    private sealed class ManualClock : Microsoft.Extensions.Internal.ISystemClock
+    {
+        public DateTimeOffset UtcNow { get; set; } = DateTimeOffset.UtcNow;
+    }
+
+    private static LoginThrottle CreateThrottle(int maxFailedAttempts, ManualClock? clock = null)
     {
         var config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
@@ -17,7 +23,9 @@ public class LoginThrottleTests
                 ["RateLimiting:LoginLockoutMinutes"] = "15"
             })
             .Build();
-        return new LoginThrottle(new MemoryCache(new MemoryCacheOptions()), config);
+        var options = new MemoryCacheOptions();
+        if (clock != null) options.Clock = clock;
+        return new LoginThrottle(new MemoryCache(options), config);
     }
 
     [Fact]
@@ -107,6 +115,75 @@ public class LoginThrottleTests
         using var c = throttle.TryBeginAttempt(email, out _);
         Assert.NotNull(b);
         Assert.NotNull(c);
+    }
+
+    private static int OpenSlots(LoginThrottle throttle, string email, List<ILoginAttempt> into)
+    {
+        var opened = 0;
+        for (var i = 0; i < 20; i++)
+        {
+            var a = throttle.TryBeginAttempt(email, out _);
+            if (a == null) break;
+            into.Add(a);
+            opened++;
+        }
+        return opened;
+    }
+
+    [Fact]
+    public void Succeeded_KeepsTheOtherInFlightReservations()
+    {
+        var throttle = CreateThrottle(5);
+        const string email = "pending@sue-test.local";
+        var slots = new List<ILoginAttempt>();
+        Assert.Equal(5, OpenSlots(throttle, email, slots));
+
+        // 1 check succeeds while 4 are still running: only 1 new slot may open, not 5.
+        slots[0].Succeeded();
+        slots[0].Dispose();
+        var more = new List<ILoginAttempt>();
+        Assert.Equal(1, OpenSlots(throttle, email, more));
+
+        // The 4 older checks finish without an outcome: their slots free up again.
+        foreach (var a in slots.Skip(1)) a.Dispose();
+        Assert.Equal(4, OpenSlots(throttle, email, more));
+    }
+
+    [Fact]
+    public void Succeeded_ResetsTheFailuresButNotTheInFlightCount()
+    {
+        var throttle = CreateThrottle(5);
+        const string email = "reset@sue-test.local";
+        var slots = new List<ILoginAttempt>();
+        Assert.Equal(5, OpenSlots(throttle, email, slots));
+        slots[0].Failed();
+        slots[1].Failed();                    // 2 failures + 3 in flight
+
+        slots[2].Succeeded();                 // failures reset; 2 still in flight
+        var more = new List<ILoginAttempt>();
+        Assert.Equal(3, OpenSlots(throttle, email, more));
+        Assert.False(throttle.IsThrottled(email, out _));
+    }
+
+    [Fact]
+    public void InFlightReservations_SurviveTheFailureWindowExpiry()
+    {
+        var clock = new ManualClock();
+        var throttle = CreateThrottle(5, clock);
+        const string email = "expiry@sue-test.local";
+        var slots = new List<ILoginAttempt>();
+        Assert.Equal(5, OpenSlots(throttle, email, slots));
+        slots[0].Failed();                    // 1 failure + 4 in flight
+
+        clock.UtcNow = clock.UtcNow.AddMinutes(16);   // the 15 min failure window has expired in the cache
+        var more = new List<ILoginAttempt>();
+        Assert.Equal(1, OpenSlots(throttle, email, more));   // the failure is gone, the 4 running checks are not
+
+        // Failures still expire as before.
+        foreach (var a in slots.Skip(1).Concat(more)) { a.Failed(); a.Dispose(); }
+        Assert.Null(throttle.TryBeginAttempt(email, out _));
+        clock.UtcNow = clock.UtcNow.AddMinutes(16);
+        Assert.Equal(5, OpenSlots(throttle, email, new List<ILoginAttempt>()));
     }
 
     [Fact]
