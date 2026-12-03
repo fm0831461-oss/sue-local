@@ -58,6 +58,10 @@ public class VotingController : ControllerBase
         [FromBody] SubmitVoteRequestDto? request = null,
         [FromQuery] string roundType = "Normal", [FromQuery] int roundNumber = 1)
     {
+        // No body / no "picks": the previous behavior (no check). Picks that are present must be well-formed.
+        var picksError = InvalidPicksMessage(request?.Picks);
+        if (picksError != null) return BadRequest(new { message = picksError });
+
         var classId = User.GetClassId();
         if (classId == null) return BadRequest(new { message = "You are not assigned to a class." });
         var electionId = await _activeElection.GetActiveElectionIdAsync();
@@ -67,6 +71,16 @@ public class VotingController : ControllerBase
         if (result.SelectionChanged) return Conflict(result);
         if (!result.Success) return BadRequest(result);
         return Ok(result);
+    }
+
+    private static string? InvalidPicksMessage(List<SaveDraftRequestDto>? picks)
+    {
+        if (picks == null) return null;
+        if (picks.Any(p => p == null || p.CommitteeId <= 0 || p.CandidateId <= 0))
+            return "Each pick must name a committee and a candidate.";
+        if (picks.Select(p => p.CommitteeId).Distinct().Count() != picks.Count)
+            return "Each committee can only be picked once.";
+        return null;
     }
 
     [HttpGet("has-submitted")]

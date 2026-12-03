@@ -71,4 +71,51 @@ public class VoteSelectionTests
         using var legacy = await s1b2.PostAsync("/api/Voting/submit", null);
         Assert.Equal(HttpStatusCode.OK, legacy.StatusCode);
     }
+
+    [TestDbFact]
+    public async Task Submit_WithMalformedPicks_Returns400WithMessageAndRecordsNothing()
+    {
+        await _factory.ResetAndStartElectionAsync();
+
+        var t1 = TestWebAppFactory.CreateAuthedClient(_factory, await _factory.LoginTokenAsync("teacher.s1@sue-test.local", "TeacherTest!123"));
+        var s1b1 = TestWebAppFactory.CreateAuthedClient(_factory, await _factory.LoginTokenAsync("s1.boy1@sue-test.local", "StudentTest!123"));
+        var s1b2 = TestWebAppFactory.CreateAuthedClient(_factory, await _factory.LoginTokenAsync("s1.boy2@sue-test.local", "StudentTest!123"));
+        var s1b3 = TestWebAppFactory.CreateAuthedClient(_factory, await _factory.LoginTokenAsync("s1.boy3@sue-test.local", "StudentTest!123"));
+
+        await s1b1.PostAsJsonAsync("/api/Election/nominate", new { committeeId = 101 });
+        await s1b2.PostAsJsonAsync("/api/Election/nominate", new { committeeId = 101 });
+        Assert.Equal(HttpStatusCode.OK, (await t1.PostAsync("/api/Admin/classes/1/advance-to-voting?minutes=30", null)).StatusCode);
+
+        var ballot = await s1b3.GetFromJsonAsync<List<BallotCommitteeDto>>("/api/Voting/ballot", JsonOpt);
+        var a = ballot![0].Candidates[0].CandidateId;
+        Assert.Equal(HttpStatusCode.OK, (await s1b3.PutAsJsonAsync("/api/Voting/draft", new { committeeId = 101, candidateId = a })).StatusCode);
+
+        var malformed = new Dictionary<string, string>
+        {
+            ["null pick"] = "{\"picks\":[null]}",
+            ["null among valid picks"] = $"{{\"picks\":[{{\"committeeId\":101,\"candidateId\":{a}}},null]}}",
+            ["zero committee id"] = $"{{\"picks\":[{{\"committeeId\":0,\"candidateId\":{a}}}]}}",
+            ["negative candidate id"] = "{\"picks\":[{\"committeeId\":101,\"candidateId\":-1}]}",
+            ["missing candidate id"] = "{\"picks\":[{\"committeeId\":101}]}",
+            ["duplicate committee"] = $"{{\"picks\":[{{\"committeeId\":101,\"candidateId\":{a}}},{{\"committeeId\":101,\"candidateId\":{a}}}]}}",
+        };
+        foreach (var (name, json) in malformed)
+        {
+            using var content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
+            using var resp = await s1b3.PostAsync("/api/Voting/submit", content);
+            Assert.True(resp.StatusCode == HttpStatusCode.BadRequest, $"{name}: expected 400, got {(int)resp.StatusCode}");
+            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+            Assert.False(string.IsNullOrWhiteSpace(doc.RootElement.GetProperty("message").GetString()), $"{name}: no message");
+        }
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            Assert.Equal(0, await db.Votes.CountAsync());
+        }
+
+        // A body without "picks" keeps the previous (no-check) behavior.
+        using var noPicks = new StringContent("{}", System.Text.Encoding.UTF8, "application/json");
+        Assert.Equal(HttpStatusCode.OK, (await s1b3.PostAsync("/api/Voting/submit", noPicks)).StatusCode);
+    }
 }
