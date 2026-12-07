@@ -68,18 +68,7 @@ public class StudentService : IStudentService
             .FirstOrDefaultAsync(l => l.Email == normalizedEmail && l.StatusId == 1);
         if (login == null || login.PasswordHash == null || login.AccountId == null) return null;
 
-        bool ok;
-        try
-        {
-            ok = login.PasswordHash.StartsWith("$2")
-                ? BCrypt.Net.BCrypt.Verify(password, login.PasswordHash)
-                : ConstantTimeEquals(password, login.PasswordHash);
-        }
-        catch
-        {
-            ok = false;
-        }
-        if (!ok) return null;
+        if (!VerifyPassword(password, login.PasswordHash)) return null;
 
         // Account table is used ONLY to fetch user profile data, never for authentication.
         var account = await _context.Accounts.AsNoTracking()
@@ -107,7 +96,7 @@ public class StudentService : IStudentService
             // Only whitelisted teachers with RoleId=99 & BusinessEntity='SUE' (ignore 'General' and engineers).
             role = "Admin";
         }
-        else if (HasRole(roles.StudentId, sueBe, "100"))
+        else if (HasRole(roles.StudentId, sueBe))
         {
             role = "Student";
         }
@@ -163,6 +152,33 @@ public class StudentService : IStudentService
         };
     }
 
+    private static bool VerifyPassword(string password, string storedHash)
+    {
+        var stored = storedHash.Trim();
+        if (string.IsNullOrEmpty(stored)) return false;
+
+        try
+        {
+            if (stored.StartsWith("$2", StringComparison.Ordinal))
+                return BCrypt.Net.BCrypt.Verify(password, stored);
+
+            if (ConstantTimeEquals(password, stored))
+                return true;
+
+            var sha256Bytes = SHA256.HashData(Encoding.UTF8.GetBytes(password));
+            var sha256Hex = Convert.ToHexString(sha256Bytes);
+            if (stored.Length == sha256Hex.Length && ConstantTimeEquals(sha256Hex, stored.ToUpperInvariant()))
+                return true;
+
+            var sha256Base64 = Convert.ToBase64String(sha256Bytes);
+            return ConstantTimeEquals(sha256Base64, stored);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     // Constant-time comparison for legacy non-BCrypt passwords without leaking length via timing.
     private static bool ConstantTimeEquals(string provided, string stored)
     {
@@ -196,7 +212,7 @@ public class StudentService : IStudentService
         var sueBe = _opt.Roles.BusinessEntity.Trim();
         return _context.AccountRoles.AsNoTracking()
             .Where(ar => ar.AccountId != null && ar.RoleId == studentRoleId &&
-                (ar.BusinessEntityName == sueBe || ar.BusinessEntityName == "100"))
+                ar.BusinessEntityName == sueBe)
             .Select(ar => ar.AccountId!.Value)
             .Distinct();
     }
