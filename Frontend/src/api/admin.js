@@ -35,6 +35,12 @@ export async function closeVoting(classId) {
   return res.data;
 }
 
+// minutes is optional: without it the timer continues with the time that was left.
+export async function reopenVoting(classId, minutes) {
+  const res = await client.post(`/Admin/classes/${classId}/reopen-voting`, null, { params: minutes ? { minutes } : {} });
+  return res.data;
+}
+
 export async function extendTimer(classId, additionalMinutes) {
   const res = await client.post(`/Admin/classes/${classId}/extend-timer`, { additionalMinutes });
   return res.data;

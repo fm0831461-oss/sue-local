@@ -10,6 +10,7 @@ import {
   getClassNonVoters,
   getClassResults,
   getClassStudents,
+  reopenVoting as reopenVotingApi,
   startRevote as startRevoteApi,
 } from '../api/admin';
 import { useAuth } from '../context/AuthContext';
@@ -42,6 +43,7 @@ export default function AdminClassDetail() {
   const [message, setMessage] = useState('');
   const [minutes, setMinutes] = useState(60);
   const [revoteMinutes, setRevoteMinutes] = useState(15);
+  const [reopenMinutes, setReopenMinutes] = useState('');
   const [showWinnersBadge, setShowWinnersBadge] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirmPauseCount, setConfirmPauseCount] = useState(null);
@@ -99,6 +101,7 @@ export default function AdminClassDetail() {
   const canExtendTimer = phase === 'Nomination' || phase === 'Voting';
   const canAnnounce = phase === 'Closed';
   const canStartRevote = phase === 'Closed';
+  const canReopenVoting = phase === 'Closed';
 
   const runAction = async (fn) => {
     if (busy) return;
@@ -150,6 +153,30 @@ export default function AdminClassDetail() {
       await load();
     } catch (err) {
       toast.error(getErrorMessage(err));
+    }
+  });
+
+  // Undo a pause (only before the winners are announced). Leave the minutes empty to continue with the
+  // time that was left; if the timer had run out, the server asks for minutes.
+  const reopenVoting = () => runAction(async () => {
+    const hasMinutes = String(reopenMinutes).trim() !== '';
+    if (hasMinutes) {
+      const minutesError = validateTimerMinutes(Number(reopenMinutes));
+      if (minutesError) {
+        setMessage(minutesError);
+        toast.error(minutesError);
+        return;
+      }
+    }
+    setMessage('');
+    try {
+      const res = await reopenVotingApi(classId, hasMinutes ? Number(reopenMinutes) : undefined);
+      setReopenMinutes('');
+      toast.success(res.message);
+      await load();
+    } catch (err) {
+      toast.error(getErrorMessage(err));
+      await load();
     }
   });
 
@@ -261,6 +288,20 @@ export default function AdminClassDetail() {
             </label>
             <button disabled={busy || !canOpenVoting} onClick={advanceToVoting}>Open Voting{info?.stageLabel ? ` - ${info.stageLabel}` : ''}</button>
             <button disabled={busy || !canCloseVoting} onClick={closeVoting}>Close Voting (pause)</button>
+            <label>
+              Reopen minutes (only if time ran out):
+              <input
+                type="number"
+                min={MIN_TIMER_MINUTES}
+                max={MAX_TIMER_MINUTES}
+                value={reopenMinutes}
+                placeholder="auto"
+                disabled={busy || !canReopenVoting}
+                onChange={(e) => setReopenMinutes(e.target.value)}
+                style={{ width: 70 }}
+              />
+            </label>
+            <button disabled={busy || !canReopenVoting} onClick={reopenVoting}>Reopen Voting</button>
             <button disabled={busy || !canExtendTimer} onClick={extendTimer}>+10 min</button>
           </>
         )}

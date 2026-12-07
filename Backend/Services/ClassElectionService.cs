@@ -30,6 +30,7 @@ public interface IClassElectionService
     Task<List<NonVoterDto>> GetNonVotersAsync(long classId, long electionId);
     Task<(bool success, string message)> AdvanceToVotingAsync(long classId, long electionId, long adminId, DateTime votingDeadline);
     Task<(bool success, string message)> CloseVotingAsync(long classId, long electionId);
+    Task<(bool success, string message)> ReopenVotingAsync(long classId, long electionId, int? minutes);
     Task<(bool success, string message)> StartRevoteAsync(long classId, long electionId, int minutes);
     Task<(bool success, string message)> ExtendTimerAsync(long classId, long electionId, int minutes);
     Task<List<CommitteeResultDto>> GetResultsAsync(long classId, long electionId);
@@ -886,6 +887,10 @@ public class ClassElectionService : IClassElectionService
         => WithStageLockAsync(electionId, classId, () => AdvanceToVotingCoreAsync(classId, electionId, adminId, votingDeadline));
     public Task<(bool success, string message)> CloseVotingAsync(long classId, long electionId)
         => WithStageLockAsync(electionId, classId, () => CloseVotingCoreAsync(classId, electionId));
+    public Task<(bool success, string message)> ReopenVotingAsync(long classId, long electionId, int? minutes)
+        => minutes is <= 0
+            ? Task.FromResult((false, "Minutes must be greater than 0."))
+            : WithStageLockAsync(electionId, classId, () => ReopenVotingCoreAsync(classId, electionId, minutes));
     public Task<(bool success, string message)> StartRevoteAsync(long classId, long electionId, int minutes)
         => minutes <= 0
             ? Task.FromResult((false, "Minutes must be greater than 0."))
@@ -951,6 +956,62 @@ public class ClassElectionService : IClassElectionService
 
         QueueNotify($"class-{classId}", "VotingClosed", new { classId });
         return (true, "Voting paused. Click Announce Winners when you're ready to calculate and reveal results.");
+    }
+
+    // Undoes a pause: puts the voting rounds that were closed back to Voting.
+    // Without `minutes` the timer continues with the time that was left when voting was paused.
+    // If the timer had already run out, `minutes` is required and starts a new timer.
+    // Allowed only while the stage is paused (Closed) and not announced yet. Votes already cast are kept,
+    // so students who voted can't vote twice, and the ones who missed the first window can still vote.
+    private async Task<(bool success, string message)> ReopenVotingCoreAsync(long classId, long electionId, int? minutes)
+    {
+        if (minutes is <= 0) return (false, "Minutes must be greater than 0.");
+
+        var st = await LoadStateAsync(electionId, classId);
+        if (st.Finished || st.PhaseName != "Closed")
+            return (false, "Voting can only be reopened while it is paused, before the winners are announced.");
+
+        // Rounds that really had a vote have a deadline; a single-candidate committee never did.
+        var votedPhases = st.StagePhases
+            .Where(p => p.StatusId == st.Lk.ClosedId && p.VotingDeadline != null)
+            .ToList();
+        if (votedPhases.Count == 0) return (false, "There is no voting round to reopen.");
+
+        // After a tie only the revote round is reopened, never the committees that were already decided.
+        var latestRound = votedPhases.Max(p => p.RoundNo ?? 1);
+        var toReopen = votedPhases.Where(p => (p.RoundNo ?? 1) == latestRound).ToList();
+
+        var now = DateTime.UtcNow;
+        var newDeadlines = new Dictionary<Phase, DateTime>();
+        foreach (var p in toReopen)
+        {
+            // Time that was left when the teacher paused (zero if it had run out or the timer closed it).
+            var left = p.VotingEndedAt.HasValue ? p.VotingDeadline!.Value - p.VotingEndedAt.Value : TimeSpan.Zero;
+            if (minutes.HasValue) newDeadlines[p] = now.AddMinutes(minutes.Value);
+            else if (left > TimeSpan.Zero) newDeadlines[p] = now + left;
+            else return (false, "The voting timer had run out. Enter the minutes to reopen voting for.");
+        }
+
+        foreach (var p in toReopen)
+        {
+            p.StatusId = st.Lk.VotingId;
+            p.VotingDeadline = newDeadlines[p];
+            p.VotingEndedAt = null;
+        }
+        var deadline = newDeadlines.Values.Max();
+
+        // A failed Announce may have stored winners / cleared them on a tie. The tally can change now,
+        // so drop them; the next Announce recalculates everything.
+        var reopened = toReopen.Select(p => p.CommitteeId!.Value).ToHashSet();
+        var cands = await CandidatesAsync(st);
+        foreach (var group in cands.Where(c => reopened.Contains(c.CommitteeId)).GroupBy(c => c.CommitteeId))
+            SetWinner(group.ToList(), null);
+
+        await _context.SaveChangesAsync();
+        QueueNotify($"class-{classId}", "VotingOpened", new { classId, votingDeadline = new DateTimeOffset(deadline) });
+
+        var minutesLeft = Math.Max(1, (int)Math.Ceiling((deadline - now).TotalMinutes));
+        return (true, $"Voting reopened for {Label(st.Stage)}: {minutesLeft} minute(s) left.");
     }
 
     private async Task<(bool success, string message)> StartRevoteCoreAsync(long classId, long electionId, int minutes)

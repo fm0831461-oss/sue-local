@@ -71,6 +71,20 @@ public class AdminController : ControllerBase
         return Ok(new { message });
     }
 
+    [HttpPost("classes/{classId}/reopen-voting")]
+    [Authorize(Roles = "Admin")]
+    [RequireOwnClass]
+    public async Task<IActionResult> ReopenVoting(long classId, [FromQuery] int? minutes = null)
+    {
+        // Optional: leave it out to continue with the time that was left; send it to start a new timer.
+        if (minutes.HasValue && !IsValidMinutes(minutes.Value)) return BadRequest(new { message = InvalidMinutesMessage });
+
+        var electionId = await _activeElection.GetActiveElectionIdAsync();
+        var (success, message) = await _service.ReopenVotingAsync(classId, electionId, minutes);
+        if (!success) return BadRequest(new { message });
+        return Ok(new { message });
+    }
+
     [HttpPost("classes/{classId}/start-revote")]
     [Authorize(Roles = "Admin")]
     [RequireOwnClass]
