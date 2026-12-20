@@ -1,6 +1,7 @@
 import axios from 'axios';
 
 // Configured via Vite env vars (VITE_API_BASE_URL, VITE_HUB_URL) with localhost defaults.
+// In production on Vercel, set VITE_API_BASE_URL/VITE_HUB_URL to the hosted backend (e.g. https://sue.runasp.net/api).
 export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api').replace(/\/+$/, '');
 export const HUB_URL = (import.meta.env.VITE_HUB_URL || 'http://localhost:5000/hubs/voting').replace(/\/+$/, '');
 
