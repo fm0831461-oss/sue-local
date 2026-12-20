@@ -1,4 +1,4 @@
-using Microsoft.AspNetCore.Authentication.JwtBearer;
+﻿using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
@@ -172,6 +172,20 @@ builder.Services.AddHostedService<PhaseTimerBackgroundService>();
 
 var app = builder.Build();
 
+// One-off: dotnet run -- --migrate-sue-schema (applies idempotent SUE schema bootstrap then exits).
+if (args.Contains("--migrate-sue-schema", StringComparer.OrdinalIgnoreCase))
+{
+    await SchemaBootstrapper.EnsureSueSchemaAsync(app.Services, app.Logger);
+    Console.WriteLine("SUE schema migration/bootstrap completed.");
+    return;
+}
+
+var migrateOnStartup = app.Configuration.GetValue<bool>("Sue:MigrateOnStartup");
+if (migrateOnStartup)
+{
+    await SchemaBootstrapper.EnsureSueSchemaAsync(app.Services, app.Logger);
+}
+
 // Known domain configuration/lifecycle errors return a safe 409 JSON message; all other errors return a generic 500.
 app.UseExceptionHandler(errorApp => errorApp.Run(async context =>
 {
@@ -228,3 +242,5 @@ app.MapHub<VotingHub>("/hubs/voting");
 app.Run();
 
 public partial class Program { }
+
+
