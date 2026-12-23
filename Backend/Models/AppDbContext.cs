@@ -23,30 +23,32 @@ public class AppDbContext : DbContext
 
     protected override void OnModelCreating(ModelBuilder b)
     {
+        // Existing dbo tables are owned by the main school system (read-only here).
+        // Exclude them from EF migrations so migrations only manage the SUE schema.
         b.Entity<Account>(e =>
         {
-            e.ToTable("Account", "dbo");
+            e.ToTable("Account", "dbo", t => t.ExcludeFromMigrations());
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).ValueGeneratedNever();
         });
 
         b.Entity<Login>(e =>
         {
-            e.ToTable("Login", "dbo");
+            e.ToTable("Login", "dbo", t => t.ExcludeFromMigrations());
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).ValueGeneratedNever();
         });
 
         b.Entity<Role>(e =>
         {
-            e.ToTable("Roles", "dbo");
+            e.ToTable("Roles", "dbo", t => t.ExcludeFromMigrations());
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).ValueGeneratedNever();
         });
 
         b.Entity<AccountRole>(e =>
         {
-            e.ToTable("AccountRoles", "dbo");
+            e.ToTable("AccountRoles", "dbo", t => t.ExcludeFromMigrations());
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).HasColumnName("ID").ValueGeneratedNever();
             e.Property(x => x.RoleId).HasColumnName("RoleID");
@@ -55,34 +57,34 @@ public class AppDbContext : DbContext
 
         b.Entity<ReviewerSupervisorClassAssignment>(e =>
         {
-            e.ToTable("ReviewerSupervisorClassAssignment", "dbo");
+            e.ToTable("ReviewerSupervisorClassAssignment", "dbo", t => t.ExcludeFromMigrations());
             e.HasKey(x => new { x.AccountId, x.ClassId });
         });
 
         b.Entity<StudentExtension>(e =>
         {
-            e.ToTable("StudentExtension", "dbo");
+            e.ToTable("StudentExtension", "dbo", t => t.ExcludeFromMigrations());
             e.HasKey(x => x.AccountId);
             e.Property(x => x.AccountId).ValueGeneratedNever();
         });
 
         b.Entity<TblClass>(e =>
         {
-            e.ToTable("Tbl_Class", "dbo");
+            e.ToTable("Tbl_Class", "dbo", t => t.ExcludeFromMigrations());
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).ValueGeneratedNever();
         });
 
         b.Entity<Status>(e =>
         {
-            e.ToTable("Status", "dbo");
+            e.ToTable("Status", "dbo", t => t.ExcludeFromMigrations());
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).ValueGeneratedNever();
         });
 
         b.Entity<AbsenceRecord>(e =>
         {
-            e.ToTable("AbsenceRecords", "dbo");
+            e.ToTable("AbsenceRecords", "dbo", t => t.ExcludeFromMigrations());
             e.HasKey(x => x.Id);
             e.Property(x => x.LecturerId).HasColumnName("lectuerID");
             e.Property(x => x.SessionId).HasColumnName("SessionID");
