@@ -5,6 +5,22 @@ import { getErrorMessage } from '../api/client';
 import { validateLoginCredentials } from '../utils/validation';
 import { ArrowRightIcon, LockIcon, MailIcon } from '../components/icons';
 
+const DEMO_PASSWORD = 'Pass@123';
+
+const TEACHER_ACCOUNTS = [
+  { email: 'teacher@sue.local', label: 'S1' },
+  { email: 'teacher2@sue.local', label: 'S2' },
+  { email: 'teacher3@sue.local', label: 'S3' },
+];
+
+const CLASS_SIZES = { 1: 34, 2: 34, 3: 33 };
+
+const studentAccountsForClass = (classNo) =>
+  Array.from({ length: CLASS_SIZES[classNo] }, (_, i) => ({
+    email: `student${i + 1}s${classNo}@sue.local`,
+    label: String(i + 1).padStart(2, '0'),
+  }));
+
 export default function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -16,6 +32,12 @@ export default function LoginPage() {
 
   const { login } = useAuth();
   const navigate = useNavigate();
+
+  const fillAccount = (value) => {
+    setEmail(value);
+    setPassword(DEMO_PASSWORD);
+    setError('');
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -99,6 +121,88 @@ export default function LoginPage() {
             {loading ? 'Signing in...' : <>Sign in <ArrowRightIcon width={18} height={18} /></>}
           </button>
         </form>
+
+        <div className="login-guide">
+          <div className="login-guide-header">
+            <span className="login-guide-title">Demo accounts</span>
+            <button type="button" className="login-guide-password" onClick={() => setPassword(DEMO_PASSWORD)}>
+              Password: <code>{DEMO_PASSWORD}</code>
+            </button>
+          </div>
+          <p className="login-guide-subtitle">
+            Click any email below to fill it in (password is filled automatically).
+          </p>
+
+          <div className="login-guide-section">
+            <div className="login-guide-label">Students — <code>student&lt;No&gt;s&lt;Class&gt;@sue.local</code></div>
+            <div className="login-guide-chips">
+              {[1, 2, 3].map((classNo) => (
+                <button
+                  key={classNo}
+                  type="button"
+                  className="login-guide-chip"
+                  onClick={() => fillAccount(`student1s${classNo}@sue.local`)}
+                >
+                  S{classNo}: student1s{classNo}@sue.local
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="login-guide-section">
+            <div className="login-guide-label">Class teachers</div>
+            <div className="login-guide-chips">
+              {TEACHER_ACCOUNTS.map((account) => (
+                <button
+                  key={account.email}
+                  type="button"
+                  className="login-guide-chip"
+                  onClick={() => fillAccount(account.email)}
+                >
+                  {account.label}: {account.email}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="login-guide-section">
+            <div className="login-guide-label">School admin</div>
+            <div className="login-guide-chips">
+              <button type="button" className="login-guide-chip" onClick={() => fillAccount('admin@sue.local')}>
+                admin@sue.local
+              </button>
+            </div>
+          </div>
+
+          <details className="login-guide-more">
+            <summary>Show all 101 student accounts</summary>
+            <div className="login-guide-classes">
+              {[1, 2, 3].map((classNo) => (
+                <div key={classNo} className="login-guide-class">
+                  <div className="login-guide-class-title">Class S{classNo} ({CLASS_SIZES[classNo]} students)</div>
+                  <div className="login-guide-grid">
+                    {studentAccountsForClass(classNo).map((account) => (
+                      <button
+                        key={account.email}
+                        type="button"
+                        className="login-guide-mini-chip"
+                        title={account.email}
+                        onClick={() => fillAccount(account.email)}
+                      >
+                        {account.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </details>
+
+          <p className="login-guide-note">
+            Use the number of your row in your class (1–34 for S1/S2, 1–33 for S3) with the password above.
+            If your account is inactive, ask your class teacher to activate it.
+          </p>
+        </div>
       </div>
     </div>
   );
