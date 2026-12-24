@@ -161,6 +161,11 @@ public class ExtendTimerRequestDto
     public int AdditionalMinutes { get; set; }
 }
 
+public class StudentActiveRequestDto
+{
+    public bool IsActive { get; set; }
+}
+
 public class ClassTurnoutDto
 {
     public long ClassId { get; set; }

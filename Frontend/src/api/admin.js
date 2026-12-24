@@ -55,3 +55,8 @@ export async function announceClass(classId) {
   const res = await client.post(`/Admin/classes/${classId}/announce`);
   return res.data;
 }
+
+export async function setStudentActive(classId, studentId, isActive) {
+  const res = await client.post(`/Admin/classes/${classId}/students/${studentId}/active`, { isActive });
+  return res.data;
+}

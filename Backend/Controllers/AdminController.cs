@@ -1,8 +1,11 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using SchoolElections.Common;
 using SchoolElections.DTOs;
 using SchoolElections.Filters;
+using SchoolElections.Models;
 using SchoolElections.Services;
 
 namespace SchoolElections.Controllers;
@@ -14,11 +17,22 @@ public class AdminController : ControllerBase
 {
     private readonly IClassElectionService _service;
     private readonly IActiveElectionService _activeElection;
+    private readonly AppDbContext _context;
+    private readonly ILookupService _lookups;
+    private readonly SueOptions _opt;
 
-    public AdminController(IClassElectionService service, IActiveElectionService activeElection)
+    public AdminController(
+        IClassElectionService service,
+        IActiveElectionService activeElection,
+        AppDbContext context,
+        ILookupService lookups,
+        IOptions<SueOptions> options)
     {
         _service = service;
         _activeElection = activeElection;
+        _context = context;
+        _lookups = lookups;
+        _opt = options.Value;
     }
 
     [HttpGet("classes")]
@@ -155,6 +169,34 @@ public class AdminController : ControllerBase
             };
         }).ToList();
         return Ok(list);
+    }
+
+    // Class teacher can activate/deactivate a student in their own class (Account.IsActive).
+    [HttpPost("classes/{classId}/students/{studentId}/active")]
+    [Authorize(Roles = "Admin")]
+    [RequireOwnClass]
+    public async Task<IActionResult> SetStudentActive(long classId, long studentId, [FromBody] StudentActiveRequestDto request)
+    {
+        var roles = await _lookups.GetRolesAsync();
+        var sueBe = _opt.Roles.BusinessEntity.Trim();
+
+        var account = await (
+            from a in _context.Accounts
+            join se in _context.StudentExtensions on a.Id equals se.AccountId
+            join ar in _context.AccountRoles on a.Id equals ar.AccountId
+            where a.Id == studentId
+                  && se.ClassId == classId
+                  && ar.RoleId == roles.StudentId
+                  && ar.BusinessEntityName != null
+                  && ar.BusinessEntityName.Trim() == sueBe
+            select a
+        ).FirstOrDefaultAsync();
+
+        if (account == null) return NotFound(new { message = "Student not found in your class." });
+
+        account.IsActive = request.IsActive;
+        await _context.SaveChangesAsync();
+        return Ok(new { studentId, isActive = account.IsActive });
     }
 
     [HttpGet("turnout")]

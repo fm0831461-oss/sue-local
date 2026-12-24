@@ -11,6 +11,7 @@ import {
   getClassResults,
   getClassStudents,
   reopenVoting as reopenVotingApi,
+  setStudentActive as setStudentActiveApi,
   startRevote as startRevoteApi,
 } from '../api/admin';
 import { useAuth } from '../context/AuthContext';
@@ -46,6 +47,7 @@ export default function AdminClassDetail() {
   const [reopenMinutes, setReopenMinutes] = useState('');
   const [showWinnersBadge, setShowWinnersBadge] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [togglingStudentId, setTogglingStudentId] = useState(null);
   const [confirmPauseCount, setConfirmPauseCount] = useState(null);
 
   // Only the latest load applies its results, so a slow background poll can't overwrite a newer reload.
@@ -219,6 +221,22 @@ export default function AdminClassDetail() {
       await load();
     }
   });
+
+  const toggleStudentActive = async (student) => {
+    if (togglingStudentId !== null) return;
+    setTogglingStudentId(student.studentId);
+    try {
+      const next = !student.isActive;
+      await setStudentActiveApi(classId, student.studentId, next);
+      toast.success(`${student.fullName} is now ${next ? 'Active' : 'Inactive'}.`);
+      await load();
+    } catch (err) {
+      toast.error(getErrorMessage(err));
+      await load();
+    } finally {
+      setTogglingStudentId(null);
+    }
+  };
 
   const winnersList = results
     .map((c) => ({ committeeName: c.committeeName, winner: c.candidates.find((cand) => cand.isWinner) }))
@@ -400,7 +418,7 @@ export default function AdminClassDetail() {
       <div className="card">
         <h3>Students ({students.length})</h3>
         <p className="muted small">
-          Attendance is read-only from the school attendance system. A student marked absent today cannot sign in, nominate, or vote.
+          You can activate or deactivate students in your class. Attendance is read-only from the school attendance system, so a student marked absent today still cannot sign in, nominate, or vote.
         </p>
         <div className="table-scroll">
           <table className="admin-table">
@@ -410,11 +428,12 @@ export default function AdminClassDetail() {
                 <th>Status</th>
                 <th>Voted</th>
                 <th>Running for</th>
+                {canManage && <th>Action</th>}
               </tr>
             </thead>
             <tbody>
               {students.length === 0 && (
-                <tr><td colSpan={4} className="muted">No students found for this class.</td></tr>
+                <tr><td colSpan={canManage ? 5 : 4} className="muted">No students found for this class.</td></tr>
               )}
               {students.map((s) => {
                 const st = statusOf(s);
@@ -424,6 +443,20 @@ export default function AdminClassDetail() {
                     <td><span className={st.cls}>{st.text}</span></td>
                     <td>{s.hasVoted ? <CheckCircleIcon className="ico ok" /> : '—'}</td>
                     <td>{s.nominatedFor || '—'}</td>
+                    {canManage && (
+                      <td>
+                        <button
+                          type="button"
+                          disabled={togglingStudentId !== null || s.isBlocked}
+                          title={s.isBlocked ? 'Marked absent by the attendance system' : undefined}
+                          onClick={() => toggleStudentActive(s)}
+                        >
+                          {togglingStudentId === s.studentId
+                            ? 'Saving...'
+                            : s.isActive ? 'Deactivate' : 'Activate'}
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 );
               })}
