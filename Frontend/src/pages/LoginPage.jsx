@@ -126,11 +126,13 @@ export default function LoginPage() {
           <div className="login-guide-header">
             <span className="login-guide-title">Demo accounts</span>
             <button type="button" className="login-guide-password" onClick={() => setPassword(DEMO_PASSWORD)}>
-              Password: <code>{DEMO_PASSWORD}</code>
+              Password / الباسورد: <code>{DEMO_PASSWORD}</code>
             </button>
           </div>
           <p className="login-guide-subtitle">
             Click any email below to fill it in (password is filled automatically).
+            <br />
+            اضغط على أي إيميل في الأسفل لتعبئته هو والباسورد تلقائيًا.
           </p>
 
           <div className="login-guide-section">
@@ -200,7 +202,10 @@ export default function LoginPage() {
 
           <p className="login-guide-note">
             Use the number of your row in your class (1–34 for S1/S2, 1–33 for S3) with the password above.
-            If your account is inactive, ask your class teacher to activate it.
+            <br />
+            ايميل الطالب = student + رقمه في الفصل + s + رقم الفصل (مثال: student15s2@sue.local)
+            <br />
+            لو ظهرت رسالة إن الحساب غير مفعل، تواصل مع مدرس الفصل عشان يفعّله.
           </p>
         </div>
       </div>
