@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using SchoolElections.Models;
 using System.Security.Cryptography;
@@ -28,7 +28,7 @@ public sealed class TeacherInfo
 
 public interface IStudentService
 {
-    Task<AppUser?> AuthenticateAsync(string email, string password);
+    Task<(AppUser? User, bool Inactive)> AuthenticateAsync(string email, string password);
     Task<bool> IsBlockedAsync(long studentId);
     Task<HashSet<long>> AbsentTodayIdsAsync();
     Task<List<StudentInfo>> AllStudentsOfClassAsync(long classId);
@@ -58,22 +58,23 @@ public class StudentService : IStudentService
 
     // ------------------------------------------------------------------ login
 
-    public async Task<AppUser?> AuthenticateAsync(string email, string password)
+    public async Task<(AppUser? User, bool Inactive)> AuthenticateAsync(string email, string password)
     {
         var normalizedEmail = (email ?? string.Empty).Trim();
-        if (string.IsNullOrEmpty(normalizedEmail) || string.IsNullOrEmpty(password)) return null;
+        if (string.IsNullOrEmpty(normalizedEmail) || string.IsNullOrEmpty(password)) return (null, false);
 
         // Login table is used ONLY for authentication. Never use Account.Email for login.
         var login = await _context.Logins.AsNoTracking()
             .FirstOrDefaultAsync(l => l.Email == normalizedEmail && l.StatusId == 1);
-        if (login == null || login.PasswordHash == null || login.AccountId == null) return null;
+        if (login == null || login.PasswordHash == null || login.AccountId == null) return (null, false);
 
-        if (!VerifyPassword(password, login.PasswordHash)) return null;
+        if (!VerifyPassword(password, login.PasswordHash)) return (null, false);
 
         // Account table is used ONLY to fetch user profile data, never for authentication.
         var account = await _context.Accounts.AsNoTracking()
-            .FirstOrDefaultAsync(a => a.Id == login.AccountId && a.IsActive == true);
-        if (account == null) return null;
+            .FirstOrDefaultAsync(a => a.Id == login.AccountId);
+        if (account == null) return (null, false);
+        if (account.IsActive != true) return (null, true);
 
         var roles = await _lookups.GetRolesAsync();
         var sueBe = _opt.Roles.BusinessEntity.Trim();
@@ -102,7 +103,7 @@ public class StudentService : IStudentService
         }
         else
         {
-            return null;
+            return (null, false);
         }
 
         long? classId = null;
@@ -117,7 +118,7 @@ public class StudentService : IStudentService
                 where s.AccountId == account.Id && c.StatusId == 1
                 select (long?)c.Id
             ).FirstOrDefaultAsync();
-            if (classId == null) return null;
+            if (classId == null) return (null, false);
         }
         else if (role == "Admin")
         {
@@ -140,7 +141,7 @@ public class StudentService : IStudentService
             }
         }
 
-        return new AppUser
+        return (new AppUser
         {
             UserId = account.Id,
             Username = login.Email ?? string.Empty,
@@ -149,7 +150,7 @@ public class StudentService : IStudentService
             ClassId = classId,
             ClassName = className,
             HasMultipleClasses = hasMultipleClasses
-        };
+        }, false);
     }
 
     private static bool VerifyPassword(string password, string storedHash)
@@ -361,3 +362,4 @@ public class StudentService : IStudentService
         return (id[12] - '0') % 2 == 1 ? "Male" : "Female";
     }
 }
+

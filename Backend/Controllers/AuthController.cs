@@ -40,7 +40,12 @@ public class AuthController : ControllerBase
             return StatusCode(StatusCodes.Status429TooManyRequests, new { message = TooManyAttemptsMessage });
         }
 
-        var user = await _students.AuthenticateAsync(request.Email, request.Password);
+        var (user, inactive) = await _students.AuthenticateAsync(request.Email, request.Password);
+        if (inactive)
+        {
+            attempt.Failed();
+            return Unauthorized(new { message = "Your account is inactive. Please contact your class teacher." });
+        }
         if (user == null)
         {
             attempt.Failed();

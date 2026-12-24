@@ -39,12 +39,12 @@ export default function LoginPage() {
         navigate('/nominate');
       }
     } catch (err) {
-      if (err.response?.status === 403 || err.response?.status === 429) {
-        setError(getErrorMessage(err));
+      if (err.response?.status === 401 || err.response?.status === 403 || err.response?.status === 429) {
+        setError(getErrorMessage(err) || 'Invalid email or password.');
       } else if (!err.response) {
         setError('Could not reach the server. Please try again.');
       } else {
-        setError('Invalid email or password.');
+        setError(getErrorMessage(err) || 'Something went wrong. Please try again.');
       }
     } finally {
       setLoading(false);
